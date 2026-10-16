@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AVG Wallpapers API & Admin</title>
+    <meta name="description" content="API de producción y panel de administración para AVG WALLPAPERS: Backend seguro para Flutter, almacenamiento en Telegram, motor de IA con Gemini y SQLite." />
+    <meta property="og:title" content="AVG Wallpapers API & Admin" />
+    <meta property="og:description" content="API de producción y panel de administración para AVG WALLPAPERS." />
+    <link rel="icon" type="image/svg+xml" href="/avg-logo.svg" />
+    <script>
+      (function() {
+        try {
+          // Clean up any accidental pollution on Object.prototype
+          if (typeof Object.prototype.fetch !== 'undefined') {
+            try { delete Object.prototype.fetch; } catch (_) {}
+          }
+          if (typeof EventTarget !== 'undefined' && EventTarget.prototype && typeof EventTarget.prototype.fetch !== 'undefined') {
+            try { delete EventTarget.prototype.fetch; } catch (_) {}
+          }
+
+          var win = typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : null);
+          if (!win) return;
+          var currentFetch = typeof win.fetch === 'function' ? win.fetch.bind(win) : null;
+          
+          function defineSafeFetch(target) {
+            if (!target || target === Object.prototype) return;
+            try {
+              Object.defineProperty(target, 'fetch', {
+                get: function() { return currentFetch; },
+                set: function(val) { currentFetch = typeof val === 'function' ? val.bind(win) : val; },
+                configurable: true,
+                enumerable: false
+              });
+            } catch (_) {}
+          }
+
+          // Define ONLY on window and Window.prototype with non-enumerable descriptor
+          defineSafeFetch(win);
+          if (typeof Window !== 'undefined' && Window.prototype) {
+            defineSafeFetch(Window.prototype);
+          }
+        } catch (e) {
+          // Resilient polyfill guard
+        }
+      })();
+    </script>
+  </head>
+  <body class="bg-slate-950 text-slate-100 antialiased selection:bg-indigo-500 selection:text-white">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+

@@ -1,0 +1,7 @@
+{
+  "name": "AVG Wallpapers API & Admin",
+  "description": "API de producción y panel de administración para AVG WALLPAPERS: Backend seguro para Flutter, almacenamiento en Telegram, motor de IA con Gemini y SQLite.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
+
