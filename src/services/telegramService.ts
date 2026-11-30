@@ -236,9 +236,8 @@ export async function createForumTopic(
   customChatId?: string,
   customToken?: string
 ): Promise<TelegramTopicResult> {
-  const manualConfig = getTelegramManualConfig();
   const tgConfig = getTelegramConfig(customChatId);
-  const token = customToken || manualConfig.token || tgConfig.token;
+  const token = customToken || tgConfig.token;
   if (!token || token === '123456789:ABCdefGHIjklMNOpqrsTUVwxyz_SAMPLE_TOKEN') {
     return {
       success: false,
@@ -246,7 +245,7 @@ export async function createForumTopic(
     };
   }
 
-  const targetChatId = customChatId || manualConfig.chatId || tgConfig.chatId;
+  const targetChatId = customChatId || tgConfig.chatId;
 
   if (!targetChatId) {
     return {
