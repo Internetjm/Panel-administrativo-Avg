@@ -63,3 +63,36 @@ export const searchAndAiRateLimiter = rateLimit({
     mensaje: 'Límite de solicitudes de búsqueda o IA alcanzado.'
   }
 });
+
+// Public AVG VPN generation API limiter (header X-API-Key)
+export const publicVpnApiRateLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000, // 1 minute
+  max: 90, // 90 requests per minute per IP
+  standardHeaders: true,
+  legacyHeaders: false,
+  validate: {
+    xForwardedForHeader: false,
+    forwardedHeader: false
+  },
+  message: {
+    ok: false,
+    error: 'Límite de peticiones excedido. Intenta nuevamente en unos segundos.'
+  }
+});
+
+// Admin AVG VPN management limiter
+export const adminAvgRateLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000, // 1 minute
+  max: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  validate: {
+    xForwardedForHeader: false,
+    forwardedHeader: false
+  },
+  message: {
+    ok: false,
+    error: 'Demasiadas operaciones administrativas en corto tiempo. Espera un momento.'
+  }
+});
+

@@ -4,8 +4,8 @@ import fs from 'fs';
 import path from 'path';
 import { getDb } from '../config/db';
 import { fetchTelegramFileStream } from '../services/telegramService';
-import { encryptDark, setByPath } from '../services/darkTunnelService';
-import { CampoEditable } from '../types/dto';
+import { PlantillaAvgRow, generateAvgXmlForDevice } from '../services/avgService';
+import { provisionarCuenta } from '../services/provisionService';
 import { publicApiRateLimiter, imageStreamRateLimiter, searchAndAiRateLimiter } from '../middlewares/rateLimit';
 
 const router = Router();
@@ -35,6 +35,8 @@ function formatWallpaperItem(w: any) {
     ...w,
     id,
     cod_wallpaper: id,
+    profile_id: w.avg_profile_id || null,
+    avg_profile_id: w.avg_profile_id || null,
     tags: typeof w.tags === 'string' && w.tags ? w.tags.split(',').map((t: string) => t.trim()) : (Array.isArray(w.tags) ? w.tags : []),
     url_imagen: `/api/wallpapers/${id}/image`,
     tiene_regalo: hasReward ? 1 : 0,
@@ -113,6 +115,7 @@ router.get('/', publicApiRateLimiter, (req: Request, res: Response) => {
         w.creado_en,
         w.cuenta_id,
         w.tiene_regalo,
+        w.avg_profile_id,
         cr.categoria_nombre as regalo_servicio
       FROM wallpapers w
       LEFT JOIN cuentas_regalo cr ON (cr.wallpaper_id = w.cod_wallpaper OR cr.id = w.cuenta_id)
@@ -217,7 +220,8 @@ router.get('/search', searchAndAiRateLimiter, (req: Request, res: Response) => {
         vistas,
         descargas,
         favoritos,
-        creado_en
+        creado_en,
+        avg_profile_id
       FROM wallpapers
       WHERE activo = 1 AND (nombre LIKE ? OR tags LIKE ? OR descripcion LIKE ? OR categoria LIKE ?)
       ORDER BY vistas DESC, cod_wallpaper DESC
@@ -263,7 +267,8 @@ router.get('/trending', publicApiRateLimiter, (req: Request, res: Response) => {
         vistas,
         descargas,
         favoritos,
-        creado_en
+        creado_en,
+        avg_profile_id
       FROM wallpapers
       WHERE activo = 1
       ORDER BY (vistas * 1.5 + descargas * 3 + favoritos * 4) DESC
@@ -306,7 +311,8 @@ router.get('/latest', publicApiRateLimiter, (req: Request, res: Response) => {
         vistas,
         descargas,
         favoritos,
-        creado_en
+        creado_en,
+        avg_profile_id
       FROM wallpapers
       WHERE activo = 1
       ORDER BY cod_wallpaper DESC
@@ -371,7 +377,8 @@ router.get('/recommendations', publicApiRateLimiter, (req: Request, res: Respons
           vistas,
           descargas,
           favoritos,
-          creado_en
+          creado_en,
+          avg_profile_id
         FROM wallpapers
         WHERE activo = 1 AND categoria = ?
         ORDER BY RANDOM()
@@ -400,7 +407,8 @@ router.get('/recommendations', publicApiRateLimiter, (req: Request, res: Respons
           vistas,
           descargas,
           favoritos,
-          creado_en
+          creado_en,
+          avg_profile_id
         FROM wallpapers
         WHERE activo = 1 ${placeholders}
         ORDER BY RANDOM()
@@ -448,7 +456,8 @@ router.get('/:id(\\d+)', publicApiRateLimiter, (req: Request, res: Response) => 
         vistas,
         descargas,
         favoritos,
-        creado_en
+        creado_en,
+        avg_profile_id
       FROM wallpapers
       WHERE cod_wallpaper = ? AND activo = 1
     `).get(id) as any;
@@ -732,7 +741,8 @@ router.get('/user/favorites', publicApiRateLimiter, (req: Request, res: Response
         w.vistas,
         w.descargas,
         w.favoritos,
-        w.creado_en
+        w.creado_en,
+        w.avg_profile_id
       FROM wallpaper_favoritos f
       JOIN wallpapers w ON w.cod_wallpaper = f.wallpaper_id
       WHERE f.device_id = ? AND w.activo = 1
@@ -1125,6 +1135,7 @@ router.get('/operadores', publicApiRateLimiter, (req: Request, res: Response) =>
 async function handleGetDarkFile(req: Request, res: Response) {
   const deviceId = getClientDeviceId(req) || 'flutter_' + getClientIpHash(req);
   const ipHash = getClientIpHash(req);
+  const nowMs = Date.now();
 
   try {
     const db = getDb();
@@ -1139,9 +1150,7 @@ async function handleGetDarkFile(req: Request, res: Response) {
 
     let wallpaper: any = null;
     if (wallpaperId && !isNaN(wallpaperId)) {
-      wallpaper = db.prepare(`
-        SELECT * FROM wallpapers WHERE cod_wallpaper = ? AND activo = 1
-      `).get(wallpaperId) as any;
+      wallpaper = db.prepare('SELECT * FROM wallpapers WHERE cod_wallpaper = ? AND activo = 1').get(wallpaperId) as any;
 
       if (!wallpaper) {
         return res.status(404).json({
@@ -1151,122 +1160,42 @@ async function handleGetDarkFile(req: Request, res: Response) {
       }
     }
 
-    // Locate active configuration
-    let configRow: any = null;
-    let horasDuracion = 4;
+    // Ubicar plantilla activa de tipo .avg
+    let plantilla: PlantillaAvgRow | null = null;
 
-    // Strategy A: Find configuration explicitly associated with this wallpaper in configuraciones_wallpapers
     if (wallpaper) {
       if (hasOperadorNum) {
-        configRow = db.prepare(`
-          SELECT cd.*, cw.horas_duracion, om.nombre as operador_nombre, tc.campos_editables
-          FROM configuraciones_dark cd
-          JOIN configuraciones_wallpapers cw ON cw.configuracion_id = cd.id
-          LEFT JOIN operadores_moviles om ON om.id = cd.operador_id
-          JOIN tipos_configuracion tc ON tc.id = cd.tipo_id
-          WHERE cw.wallpaper_id = ?
-            AND cd.operador_id = ?
-            AND cd.activo = 1
-            AND (cd.limite_entregas <= 0 OR cd.limite_entregas IS NULL OR cd.total_entregas < cd.limite_entregas)
-          ORDER BY RANDOM()
-          LIMIT 1
-        `).get(wallpaper.cod_wallpaper, operadorNum) as any;
-      } else if (operadorReq && typeof operadorReq === 'string' && operadorReq.trim()) {
-        configRow = db.prepare(`
-          SELECT cd.*, cw.horas_duracion, om.nombre as operador_nombre, tc.campos_editables
-          FROM configuraciones_dark cd
-          JOIN configuraciones_wallpapers cw ON cw.configuracion_id = cd.id
-          LEFT JOIN operadores_moviles om ON om.id = cd.operador_id
-          JOIN tipos_configuracion tc ON tc.id = cd.tipo_id
-          WHERE cw.wallpaper_id = ?
-            AND (LOWER(om.nombre) = LOWER(?) OR LOWER(om.nombre) LIKE LOWER(?))
-            AND cd.activo = 1
-            AND (cd.limite_entregas <= 0 OR cd.limite_entregas IS NULL OR cd.total_entregas < cd.limite_entregas)
-          ORDER BY RANDOM()
-          LIMIT 1
-        `).get(wallpaper.cod_wallpaper, operadorReq.trim(), `%${operadorReq.trim()}%`) as any;
+        plantilla = db.prepare(
+          'SELECT p.*, pw.horas_duracion FROM plantillas_avg p JOIN plantillas_wallpapers pw ON pw.plantilla_id = p.id WHERE pw.wallpaper_id = ? AND p.operador_id = ? AND p.activo = 1 LIMIT 1'
+        ).get(wallpaper.cod_wallpaper, operadorNum) as PlantillaAvgRow;
+      } else if (operadorReq && String(operadorReq).trim()) {
+        const opTerm = '%' + String(operadorReq).trim() + '%';
+        plantilla = db.prepare(
+          'SELECT p.*, pw.horas_duracion FROM plantillas_avg p JOIN plantillas_wallpapers pw ON pw.plantilla_id = p.id WHERE pw.wallpaper_id = ? AND (p.operador_nombre LIKE ? OR p.flag LIKE ?) AND p.activo = 1 LIMIT 1'
+        ).get(wallpaper.cod_wallpaper, opTerm, opTerm) as PlantillaAvgRow;
       }
 
-      // If no exact operator match for this wallpaper, find ANY active config linked to this wallpaper
-      if (!configRow) {
-        configRow = db.prepare(`
-          SELECT cd.*, cw.horas_duracion, om.nombre as operador_nombre, tc.campos_editables
-          FROM configuraciones_dark cd
-          JOIN configuraciones_wallpapers cw ON cw.configuracion_id = cd.id
-          LEFT JOIN operadores_moviles om ON om.id = cd.operador_id
-          JOIN tipos_configuracion tc ON tc.id = cd.tipo_id
-          WHERE cw.wallpaper_id = ?
-            AND cd.activo = 1
-            AND (cd.limite_entregas <= 0 OR cd.limite_entregas IS NULL OR cd.total_entregas < cd.limite_entregas)
-          ORDER BY (cd.operador_id IS NULL) ASC, RANDOM()
-          LIMIT 1
-        `).get(wallpaper.cod_wallpaper) as any;
+      if (!plantilla) {
+        plantilla = db.prepare(
+          'SELECT p.*, pw.horas_duracion FROM plantillas_avg p JOIN plantillas_wallpapers pw ON pw.plantilla_id = p.id WHERE pw.wallpaper_id = ? AND p.activo = 1 LIMIT 1'
+        ).get(wallpaper.cod_wallpaper) as PlantillaAvgRow;
       }
     }
 
-    // Strategy B: If no wallpaper-specific config, fallback to active general configs matching operator
-    if (!configRow && (hasOperadorNum || (operadorReq && typeof operadorReq === 'string' && operadorReq.trim()))) {
+    if (!plantilla && (hasOperadorNum || (operadorReq && String(operadorReq).trim()))) {
       if (hasOperadorNum) {
-        configRow = db.prepare(`
-          SELECT cd.*, om.nombre as operador_nombre, tc.campos_editables
-          FROM configuraciones_dark cd
-          LEFT JOIN operadores_moviles om ON om.id = cd.operador_id
-          JOIN tipos_configuracion tc ON tc.id = cd.tipo_id
-          WHERE cd.operador_id = ?
-            AND cd.activo = 1
-            AND (cd.limite_entregas <= 0 OR cd.limite_entregas IS NULL OR cd.total_entregas < cd.limite_entregas)
-          ORDER BY RANDOM()
-          LIMIT 1
-        `).get(operadorNum) as any;
+        plantilla = db.prepare('SELECT * FROM plantillas_avg WHERE operador_id = ? AND activo = 1 LIMIT 1').get(operadorNum) as PlantillaAvgRow;
       } else {
-        configRow = db.prepare(`
-          SELECT cd.*, om.nombre as operador_nombre, tc.campos_editables
-          FROM configuraciones_dark cd
-          LEFT JOIN operadores_moviles om ON om.id = cd.operador_id
-          JOIN tipos_configuracion tc ON tc.id = cd.tipo_id
-          WHERE (LOWER(om.nombre) = LOWER(?) OR LOWER(om.nombre) LIKE LOWER(?))
-            AND cd.activo = 1
-            AND (cd.limite_entregas <= 0 OR cd.limite_entregas IS NULL OR cd.total_entregas < cd.limite_entregas)
-          ORDER BY RANDOM()
-          LIMIT 1
-        `).get(operadorReq.trim(), `%${operadorReq.trim()}%`) as any;
+        const opTerm = '%' + String(operadorReq).trim() + '%';
+        plantilla = db.prepare('SELECT * FROM plantillas_avg WHERE (operador_nombre LIKE ? OR flag LIKE ?) AND activo = 1 LIMIT 1').get(opTerm, opTerm) as PlantillaAvgRow;
       }
     }
 
-    // Strategy C: Any available active config
-    if (!configRow) {
-      configRow = db.prepare(`
-        SELECT cd.*, om.nombre as operador_nombre, tc.campos_editables
-        FROM configuraciones_dark cd
-        LEFT JOIN operadores_moviles om ON om.id = cd.operador_id
-        JOIN tipos_configuracion tc ON tc.id = cd.tipo_id
-        WHERE cd.activo = 1
-          AND (cd.limite_entregas <= 0 OR cd.limite_entregas IS NULL OR cd.total_entregas < cd.limite_entregas)
-        ORDER BY (cd.operador_id IS NULL) ASC, RANDOM()
-        LIMIT 1
-      `).get() as any;
+    if (!plantilla) {
+      plantilla = db.prepare('SELECT * FROM plantillas_avg WHERE activo = 1 ORDER BY total_entregas ASC, id DESC LIMIT 1').get() as PlantillaAvgRow;
     }
 
-    // If still no configuration available in inventory
-    if (!configRow) {
-      db.prepare(`
-        INSERT INTO historial_entregas_dark (
-          configuracion_id, configuracion_nombre, wallpaper_id,
-          wallpaper_nombre, operador_nombre, horas_duracion,
-          expira_en, device_id, ip_hash, estado, detalles
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'SIN_STOCK', 'Solicitud de archivo .dark sin configuraciones activas disponibles')
-      `).run(
-        0,
-        'Sin Configuración',
-        wallpaper ? wallpaper.cod_wallpaper : 0,
-        wallpaper ? wallpaper.nombre : 'Solicitud directa',
-        operadorReq ? String(operadorReq) : 'Sin Operador',
-        horasDuracion,
-        Date.now(),
-        deviceId,
-        ipHash
-      );
-
+    if (!plantilla) {
       return res.status(200).json({
         codigo: 1,
         mensaje: 'No hay configuraciones de túnel disponibles en este momento. Por favor intenta más tarde.',
@@ -1281,174 +1210,114 @@ async function handleGetDarkFile(req: Request, res: Response) {
       });
     }
 
-    // Check if configuration is MANUAL / PERSONALIZED (admin must craft by hand)
-    if (configRow.es_manual === 1) {
-      const waitHours = configRow.tiempo_espera_horas || 8;
-      db.prepare(`
-        INSERT INTO historial_entregas_dark (
-          configuracion_id, configuracion_nombre, wallpaper_id,
-          wallpaper_nombre, operador_nombre, horas_duracion,
-          expira_en, device_id, ip_hash, estado, detalles
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ESPERA_MANUAL', ?)
-      `).run(
-        configRow.id,
-        configRow.nombre,
-        wallpaper ? wallpaper.cod_wallpaper : 0,
-        wallpaper ? wallpaper.nombre : 'Solicitud directa',
-        configRow.operador_nombre || 'Sin Operador',
-        waitHours,
-        Date.now() + waitHours * 3600000,
-        deviceId,
-        ipHash,
-        `Configuración manual personalizada. Requiere solicitud por el usuario (espera aprox. ${waitHours} horas).`
-      );
+    const cuentaExistente = db.prepare(
+      'SELECT * FROM cuentas_dispositivo WHERE device_uuid = ? AND plantilla_id = ? AND estado = \'activa\' AND expira_en > ? LIMIT 1'
+    ).get(deviceId, plantilla.id, nowMs) as any;
 
-      return res.status(200).json({
-        codigo: 0,
-        mensaje: `Este wallpaper cuenta con un archivo personalizado que se configura manualmente. Por favor envía tu solicitud en el apartado de archivos y espera en el transcurso de ${waitHours} horas para que te den solución.`,
-        data: {
-          entregado: false,
-          es_manual: true,
-          requiere_solicitud_manual: true,
-          tiempo_espera_horas: waitHours,
-          mensaje_espera: `Por favor espere en el transcurso de ${waitHours} horas para que le den solución.`,
-          configuracion: {
-            id: configRow.id,
-            nombre: configRow.nombre,
-            operador_id: configRow.operador_id,
-            operador_nombre: configRow.operador_nombre
-          },
-          wallpaper: wallpaper ? {
-            cod_wallpaper: wallpaper.cod_wallpaper,
-            nombre: wallpaper.nombre
-          } : null
-        }
-      });
-    }
+    let usuarioFinal = '';
+    let claveFinal = '';
+    let expiraEnFinal = 0;
+    let esReentrega = false;
 
-    // Extract hours
-    if (configRow.horas_duracion && Number(configRow.horas_duracion) > 0) {
-      horasDuracion = Number(configRow.horas_duracion);
-    }
+    if (cuentaExistente) {
+      usuarioFinal = cuentaExistente.usuario;
+      claveFinal = cuentaExistente.clave;
+      expiraEnFinal = cuentaExistente.expira_en;
+      esReentrega = true;
 
-    // Parse JSON
-    let configJson: any = null;
-    try {
-      configJson = JSON.parse(configRow.config_json);
-    } catch (e: any) {
-      return res.status(500).json({ codigo: 1, mensaje: 'Error interno en formato de configuración.' });
-    }
-
-    // Clone and calculate ExpiredAtTimestamp = Date.now() + horas * 3600000
-    const clone = structuredClone(configJson);
-    const expiraEn = Date.now() + Math.round(horasDuracion * 3600 * 1000);
-
-    let camposConfig: CampoEditable[] = [];
-    try {
-      camposConfig = typeof configRow.campos_editables === 'string'
-        ? JSON.parse(configRow.campos_editables)
-        : configRow.campos_editables;
-    } catch (_) {}
-
-    const expField = camposConfig.find(c => c.clave === 'ExpiredAtTimestamp');
-    if (expField) {
-      setByPath(clone, expField.ruta, expiraEn);
+      db.prepare(
+        'UPDATE cuentas_dispositivo SET veces_entregada = veces_entregada + 1, ultimo_entregado_en = datetime(\'now\', \'localtime\') WHERE id = ?'
+      ).run(cuentaExistente.id);
     } else {
-      setByPath(clone, 'encryptedLockedConfig.LockedAppConfig.ExpiredAtTimestamp', expiraEn);
-    }
+      usuarioFinal = deviceId;
+      claveFinal = crypto.randomBytes(8).toString('hex');
+      expiraEnFinal = nowMs + 24 * 60 * 60 * 1000;
 
-    // Encrypt with FastAPI VPS
-    let encryptionResult: { content: string; filename: string };
-    try {
-      encryptionResult = await encryptDark(clone);
-    } catch (encryptErr: any) {
-      db.prepare(`
-        INSERT INTO historial_entregas_dark (
-          configuracion_id, configuracion_nombre, wallpaper_id,
-          wallpaper_nombre, operador_nombre, horas_duracion,
-          expira_en, device_id, ip_hash, estado, detalles
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ERROR_ENCRYPT', ?)
-      `).run(
-        configRow.id,
-        configRow.nombre,
-        wallpaper ? wallpaper.cod_wallpaper : 0,
-        wallpaper ? wallpaper.nombre : 'Solicitud directa',
-        configRow.operador_nombre || 'Sin Operador',
-        horasDuracion,
-        expiraEn,
-        deviceId,
-        ipHash,
-        'Error en servicio de cifrado: ' + encryptErr.message
+      const prov = await provisionarCuenta(
+        {
+          device_uuid: deviceId,
+          usuario: usuarioFinal,
+          clave: claveFinal,
+          expira_en: expiraEnFinal
+        },
+        plantilla
       );
 
-      return res.status(502).json({
-        codigo: 1,
-        mensaje: 'Servicio de generación no disponible, intenta más tarde.'
-      });
+      db.prepare(
+        'INSERT INTO cuentas_dispositivo (device_uuid, plantilla_id, usuario, clave, expira_en, estado, provisionada_en, meta_json) VALUES (?, ?, ?, ?, ?, ?, datetime(\'now\', \'localtime\'), ?)'
+      ).run(
+        deviceId,
+        plantilla.id,
+        usuarioFinal,
+        claveFinal,
+        expiraEnFinal,
+        prov.estado,
+        JSON.stringify(prov.meta || {})
+      );
+
+      db.prepare('UPDATE plantillas_avg SET total_entregas = total_entregas + 1 WHERE id = ?').run(plantilla.id);
     }
 
-    // Successful encryption: update delivery metrics
-    const newTotal = (configRow.total_entregas || 0) + 1;
-    db.prepare('UPDATE configuraciones_dark SET total_entregas = ? WHERE id = ?').run(newTotal, configRow.id);
-
-    // Save history log
-    db.prepare(`
-      INSERT INTO historial_entregas_dark (
-        configuracion_id, configuracion_nombre, wallpaper_id,
-        wallpaper_nombre, operador_nombre, horas_duracion,
-        expira_en, device_id, ip_hash, estado, detalles
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ENTREGADO', 'Archivo cifrado y entregado exitosamente a la app móvil')
-    `).run(
-      configRow.id,
-      configRow.nombre,
-      wallpaper ? wallpaper.cod_wallpaper : 0,
-      wallpaper ? wallpaper.nombre : 'Solicitud directa',
-      configRow.operador_nombre || 'Sin Operador',
-      horasDuracion,
-      expiraEn,
+    db.prepare(
+      'INSERT INTO historial_entregas_avg (plantilla_id, plantilla_nombre, protocolo, operador_nombre, device_uuid, usuario, expira_en, es_reentrega, ip_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    ).run(
+      plantilla.id,
+      plantilla.nombre,
+      plantilla.protocolo,
+      plantilla.operador_nombre || '',
       deviceId,
+      usuarioFinal,
+      expiraEnFinal,
+      esReentrega ? 1 : 0,
       ipHash
     );
 
-    // Increment wallpaper download counter
     if (wallpaper) {
       db.prepare('UPDATE wallpapers SET descargas = descargas + 1 WHERE cod_wallpaper = ?').run(wallpaper.cod_wallpaper);
     }
 
-    const safeFilename = `${(configRow.nombre || 'config').replace(/[^a-zA-Z0-9_-]/g, '_')}.dark`;
+    const generated = generateAvgXmlForDevice(
+      plantilla,
+      usuarioFinal,
+      claveFinal,
+      expiraEnFinal,
+      deviceId
+    );
 
-    // Direct download if requested via query or header
     if (req.query.download === '1' || req.query.download === 'true') {
-      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-      res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
-      return res.send(encryptionResult.content);
+      res.setHeader('Content-Type', 'application/octet-stream; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="' + generated.nombreArchivo + '"');
+      return res.send(generated.contenido);
     }
 
-    // Default: JSON response with dark file content and complete metadata
     return res.status(200).json({
       codigo: 0,
-      mensaje: '¡Archivo .dark generado con éxito!',
-      archivo: encryptionResult.content,
-      contenido: encryptionResult.content,
-      filename: safeFilename,
-      horas_duracion: horasDuracion,
-      expira_en: expiraEn,
-      operador: configRow.operador_nombre || 'Sin Operador / Global',
-      configuracion_nombre: configRow.nombre,
+      mensaje: '¡Archivo .avg generado con éxito!',
+      archivo: generated.contenido,
+      contenido: generated.contenido,
+      filename: generated.nombreArchivo,
+      horas_duracion: 24,
+      expira_en: expiraEnFinal,
+      operador: plantilla.operador_nombre || 'Sin Operador / Global',
+      configuracion_nombre: plantilla.nombre,
       data: {
         entregado: true,
-        archivo_dark: encryptionResult.content,
-        filename: safeFilename,
-        horas_duracion: horasDuracion,
-        expira_en: expiraEn,
-        operador: configRow.operador_nombre || 'Sin Operador / Global',
-        configuracion_nombre: configRow.nombre,
+        nombre_archivo: generated.nombreArchivo,
+        archivo_avg: generated.contenido,
+        contenido: generated.contenido,
+        contenido_base64: generated.contenidoBase64,
+        protocolo: generated.protocolo,
+        operador: generated.operador,
+        horas_duracion: 24,
+        expira_en: expiraEnFinal,
+        expira_en_iso: generated.expiraEnIso,
+        configuracion_nombre: plantilla.nombre,
         wallpaper: wallpaper ? {
           cod_wallpaper: wallpaper.cod_wallpaper,
           nombre: wallpaper.nombre,
           categoria: wallpaper.categoria,
           es_premium: wallpaper.es_premium,
-          url_imagen: `/api/wallpapers/${wallpaper.cod_wallpaper}/image`
+          url_imagen: '/api/wallpapers/' + wallpaper.cod_wallpaper + '/image'
         } : null,
         entregado_en: new Date().toISOString()
       }

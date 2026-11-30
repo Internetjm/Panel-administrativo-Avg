@@ -10,6 +10,7 @@ import {
   sendMessageToTopic,
   sendPhotoToTopic,
   getTelegramManualConfig,
+  testTelegramForumGroup,
   escapeHtml
 } from '../services/telegramService';
 
@@ -65,15 +66,18 @@ soporteRoutes.get('/imagenes/:filename', (req: Request, res: Response) => {
  * Uses device_id directly (no user registration needed) and creates a topic in Telegram.
  */
 soporteRoutes.post(
-  ['/Reporte', '/ReportarError', '/ReportarErrorUser', '/reporte', '/crear'],
-  upload.single('imagen'),
+  ['/Reporte', '/ReportarError', '/ReportarErrorUser', '/reporte', '/crear', '/report', '/enviar', '/'],
+  upload.any(),
   async (req: Request, res: Response) => {
     try {
-      // 1. Extract Device ID from headers or body
+      // 1. Extract Device ID from headers or body (no username requested)
       let deviceId = (
         req.body.device_id ||
         req.body.idDevice ||
         req.body.deviceId ||
+        req.body.id_dispositivo ||
+        req.body.dispositivo_id ||
+        req.body.hardware_id ||
         req.headers['x-device-id'] ||
         req.headers['device-id'] ||
         ''
@@ -87,6 +91,8 @@ soporteRoutes.post(
       const descripcion = (
         req.body.descripcion ||
         req.body.mensaje ||
+        req.body.description ||
+        req.body.detalle ||
         req.body.error ||
         ''
       ).toString().trim();
@@ -104,14 +110,20 @@ soporteRoutes.post(
       let imageUrl = '';
       let imageFilename = '';
 
-      if (req.file) {
-        imageBuffer = req.file.buffer;
-        imageMimeType = req.file.mimetype || 'image/jpeg';
+      // Grab file if uploaded (single image)
+      let file: Express.Multer.File | undefined = req.file;
+      if (!file && Array.isArray((req as any).files) && (req as any).files.length > 0) {
+        file = (req as any).files[0];
+      }
+
+      if (file) {
+        imageBuffer = file.buffer;
+        imageMimeType = file.mimetype || 'image/jpeg';
         const saved = saveImageLocally(imageBuffer, imageMimeType);
         imageUrl = saved.url;
         imageFilename = saved.filename;
-      } else if (req.body.screenshot || req.body.imagen) {
-        const raw = (req.body.screenshot || req.body.imagen).toString().trim();
+      } else if (req.body.screenshot || req.body.imagen || req.body.image || req.body.foto || req.body.file) {
+        const raw = (req.body.screenshot || req.body.imagen || req.body.image || req.body.foto || req.body.file).toString().trim();
         if (raw.includes('base64,')) {
           const parts = raw.split('base64,');
           if (parts[0].includes('png')) imageMimeType = 'image/png';
@@ -149,9 +161,9 @@ soporteRoutes.post(
       let telegramError: string | null = null;
 
       if (tgConfig.enabled && tgConfig.token && tgConfig.chatId) {
-        // Name topic after device ID as requested
-        const shortDevice = deviceId.length > 20 ? deviceId.slice(0, 10) + '...' + deviceId.slice(-4) : deviceId;
-        const topicName = `📱 ${shortDevice} (#${newId})`;
+        // Name topic strictly with device_id (truncated to max 120 chars for Telegram)
+        const cleanDev = deviceId.trim();
+        const topicName = cleanDev.length <= 120 ? cleanDev : cleanDev.slice(0, 115) + '...';
 
         const topicRes = await createForumTopic(topicName, tgConfig.chatId, tgConfig.token);
         if (topicRes.success && topicRes.messageThreadId) {
@@ -575,6 +587,91 @@ adminSoporteRouter.post('/reportes/:id/cerrar', requireAdminAuth, async (req: Au
     return res.json({ codigo: 0, mensaje: 'Reporte de soporte resuelto y tema cerrado en Telegram con éxito.' });
   } catch (err: any) {
     return res.status(500).json({ codigo: 1, mensaje: 'Error al cerrar reporte: ' + err.message });
+  }
+});
+
+/**
+ * GET /api/admin/soporte/telegram-settings
+ * Get current Telegram Support Bot & Group settings
+ */
+adminSoporteRouter.get('/telegram-settings', requireAdminAuth, (_req: AuthenticatedRequest, res: Response) => {
+  try {
+    const tgConfig = getTelegramManualConfig();
+    return res.json({
+      codigo: 0,
+      mensaje: 'Ajustes de Telegram recuperados.',
+      data: {
+        token: tgConfig.token || '',
+        hasToken: Boolean(tgConfig.token),
+        chatId: tgConfig.chatId,
+        enabled: tgConfig.enabled
+      }
+    });
+  } catch (err: any) {
+    return res.status(500).json({ codigo: 1, mensaje: 'Error al recuperar ajustes: ' + err.message });
+  }
+});
+
+/**
+ * PUT /api/admin/soporte/telegram-settings
+ * Update Telegram Support Bot & Group settings
+ */
+adminSoporteRouter.put('/telegram-settings', requireAdminAuth, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { token, chatId, enabled } = req.body;
+    const db = getDb();
+
+    if (token !== undefined && typeof token === 'string') {
+      const cleanToken = token.trim();
+      if (cleanToken !== '' && !cleanToken.startsWith('••••')) {
+        db.prepare(`
+          INSERT INTO configuracion (clave, valor, descripcion)
+          VALUES ('telegram_manual_bot_token', ?, 'Token de Telegram para soporte y reportes')
+          ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor
+        `).run(cleanToken);
+      }
+    }
+
+    if (chatId !== undefined && typeof chatId === 'string') {
+      db.prepare(`
+        INSERT INTO configuracion (clave, valor, descripcion)
+        VALUES ('telegram_manual_chat_id', ?, 'ID del supergrupo con Temas/Foros para soporte y reportes')
+        ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor
+      `).run(chatId.trim());
+    }
+
+    if (enabled !== undefined) {
+      db.prepare(`
+        INSERT INTO configuracion (clave, valor, descripcion)
+        VALUES ('telegram_manual_enabled', ?, 'Crear tema en Telegram para cada reporte de soporte')
+        ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor
+      `).run(enabled ? 'true' : 'false');
+    }
+
+    return res.json({
+      codigo: 0,
+      mensaje: 'Ajustes de Telegram actualizados exitosamente.'
+    });
+  } catch (err: any) {
+    return res.status(500).json({ codigo: 1, mensaje: 'Error al guardar ajustes: ' + err.message });
+  }
+});
+
+/**
+ * POST /api/admin/soporte/telegram-settings/test
+ * Test Telegram bot credentials and check if Supergroup has Topics enabled
+ */
+adminSoporteRouter.post('/telegram-settings/test', requireAdminAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { token, chatId } = req.body;
+    const testRes = await testTelegramForumGroup(token, chatId);
+    return res.json({
+      codigo: testRes.ok ? 0 : 1,
+      mensaje: testRes.ok ? '¡Conexión exitosa con el Bot y Grupo de Telegram!' : (testRes.error || 'Fallo en la prueba de conexión.'),
+      data: testRes
+    });
+  } catch (err: any) {
+    return res.status(500).json({ codigo: 1, mensaje: 'Error al probar conexión: ' + err.message });
   }
 });
 

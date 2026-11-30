@@ -132,7 +132,7 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({ token }) => {
   // Load telegram settings
   const loadTelegramSettings = async () => {
     try {
-      const res = await authFetch('/api/admin/files/telegram-settings');
+      const res = await authFetch('/api/admin/soporte/telegram-settings');
       const data = await res.json();
       if (data.codigo === 0 && data.data) {
         if (data.data.token) setTelegramToken(data.data.token);
@@ -298,10 +298,10 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({ token }) => {
         chatId: telegramChatId.trim(),
         enabled: telegramEnabled
       };
-      if (telegramToken.trim()) {
+      if (telegramToken.trim() && !telegramToken.trim().startsWith('••••')) {
         payload.token = telegramToken.trim();
       }
-      const res = await authFetch('/api/admin/files/telegram-settings', {
+      const res = await authFetch('/api/admin/soporte/telegram-settings', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
@@ -310,7 +310,7 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({ token }) => {
       if (data.codigo === 0) {
         showToast('Ajustes de Telegram actualizados y guardados correctamente.');
         setShowTelegramModal(false);
-        loadTelegramSettings();
+        await loadTelegramSettings();
       } else {
         showToast(data.mensaje || 'Error al guardar ajustes', 'error');
       }
@@ -326,7 +326,7 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({ token }) => {
     setTestingTelegram(true);
     setTestResult(null);
     try {
-      const res = await authFetch('/api/admin/files/telegram-settings/test', {
+      const res = await authFetch('/api/admin/soporte/telegram-settings/test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

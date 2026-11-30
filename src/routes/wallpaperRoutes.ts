@@ -22,7 +22,10 @@ router.get('/', (req: Request, res: Response) => {
       params = [category];
     }
     
-    const wallpapers = db.prepare(query).all(...params);
+    const wallpapers = (db.prepare(query).all(...params) as any[]).map(w => ({
+      ...w,
+      profile_id: w.avg_profile_id || null,
+    }));
     return responseOk(res, 'Wallpapers recuperados con éxito.', wallpapers);
   } catch (error: any) {
     console.error(`[${traceId}] Error in GET /api/Wallpapers:`, error);
@@ -130,12 +133,15 @@ router.get('/:id', (req: Request, res: Response) => {
     
     db.prepare('UPDATE wallpapers SET vistas = vistas + 1 WHERE cod_wallpaper = ?').run(id);
     
-    const wallpaper = db.prepare('SELECT * FROM wallpapers WHERE cod_wallpaper = ?').get(id);
+    const wallpaper = db.prepare('SELECT * FROM wallpapers WHERE cod_wallpaper = ?').get(id) as any;
     if (!wallpaper) {
       return responseError(res, 'El wallpaper no existe.', 404, traceId);
     }
     
-    return responseOk(res, 'Wallpaper recuperado con éxito.', wallpaper);
+    return responseOk(res, 'Wallpaper recuperado con éxito.', {
+      ...wallpaper,
+      profile_id: wallpaper.avg_profile_id || null,
+    });
   } catch (error: any) {
     console.error(`[${traceId}] Error in GET /api/Wallpapers/:id:`, error);
     return responseError(res, 'Error al recuperar detalles del wallpaper.', 500, traceId, error.message);

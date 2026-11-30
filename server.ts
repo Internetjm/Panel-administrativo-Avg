@@ -4,7 +4,6 @@ dotenv.config();
 import express from 'express';
 import path from 'path';
 import crypto from 'crypto';
-import { createServer as createViteServer } from 'vite';
 
 // Configuration & DB
 import { env } from './src/config/env';
@@ -21,6 +20,11 @@ import adminAiRoutes from './src/routes/adminAiRoutes';
 import adminConfigRoutes from './src/routes/adminConfigRoutes';
 import adminAccountsRoutes from './src/routes/adminAccountsRoutes';
 import adminFilesRoutes from './src/routes/adminFilesRoutes';
+import adminAvgRouter from './src/routes/adminAvgRoutes';
+import publicAvgRouter from './src/routes/publicAvgRoutes';
+import adminAvgVpnRouter from './src/routes/adminAvgVpnRoutes';
+import publicVpnRouter from './src/routes/publicVpnRoutes';
+import { iniciarCronCuentasVencidas } from './src/services/provisionService';
 import publicWallpaperRoutes from './src/routes/publicWallpaperRoutes';
 import { publicManualRouter, adminManualRouter } from './src/routes/manualRequestsRoutes';
 
@@ -41,6 +45,8 @@ async function startServer() {
   try {
     getDb();
     console.log('[AVG WALLPAPERS] SQLite Database initialized successfully.');
+    // Start background account expiration cleaner (every 5 minutes)
+    iniciarCronCuentasVencidas(5);
   } catch (err) {
     console.error('[AVG WALLPAPERS] Database initialization error:', err);
   }
@@ -90,8 +96,8 @@ async function startServer() {
       res.setHeader('Access-Control-Allow-Origin', origin || '*');
     }
 
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization, X-Device-Id, device-id');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization, X-API-Key, X-Device-Id, device-id');
     res.setHeader('Access-Control-Allow-Credentials', 'true');
 
     if (req.method === 'OPTIONS') {
@@ -156,6 +162,14 @@ async function startServer() {
   app.use('/api/archivos/solicitudes', publicManualRouter);
   app.use('/api/wallpapers/manual-requests', publicManualRouter);
 
+  // Public AVG VPN Multi-VPS API (/api/public/profiles, /api/public/generate, /api/public/generate-many)
+  app.use('/api/public', publicVpnRouter);
+
+  // Public .AVG File & Account Generation Routes (/api/archivos-avg/generar, /api/bot/cuentas/confirmacion)
+  app.use('/api/archivos-avg', publicAvgRouter);
+  app.use('/api/public/archivos-avg', publicAvgRouter);
+  app.use('/api', publicAvgRouter);
+
   // 7. --- ADMIN MANAGEMENT API ROUTES (Protected) ---
   app.use('/api/admin/auth', adminAuthRoutes);
   app.use('/api/admin/wallpapers', adminWallpaperRoutes);
@@ -172,8 +186,12 @@ async function startServer() {
     req.url = '/telegram-settings' + (req.url === '/' ? '' : req.url);
     adminManualRouter(req, res, next);
   });
-  app.use('/api/admin/files', adminFilesRoutes);
-  app.use('/api/admin/archivos', adminFilesRoutes);
+  // Multi-VPS AVG VPN Catalog & Orchestrator routes
+  app.use('/api/admin/avg-vpn', adminAvgVpnRouter);
+  // Archivos AVG routes for admin panel (also keep /api/admin/files and /api/admin/archivos for seamless compatibility)
+  app.use('/api/admin/archivos-avg', adminAvgRouter);
+  app.use('/api/admin/files', adminAvgRouter);
+  app.use('/api/admin/archivos', adminAvgRouter);
   app.use('/api/admin/soporte', adminSoporteRouter);
 
   // 8. --- PRESERVED USER / CLIENT SERVICE ROUTES ---
@@ -182,6 +200,10 @@ async function startServer() {
   app.use('/api/Soporte', soporteRoutes);
   app.use('/api/soporte', soporteRoutes);
   app.use('/api/public/soporte', soporteRoutes);
+  app.use('/api/public/support', soporteRoutes);
+  app.use('/api/support', soporteRoutes);
+  app.use('/api/reportes', soporteRoutes);
+  app.use('/api/public/reportes', soporteRoutes);
   app.use('/api/Wallpapers', wallpaperRoutes);
 
   // Fallback 404 for unmapped /api/* routes (prevents Vite SPA from serving index.html for API requests)
@@ -206,8 +228,12 @@ async function startServer() {
 
   // 10. Vite Middleware / Frontend SPA Handler
   if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: false,
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -224,4 +250,7 @@ async function startServer() {
   });
 }
 
-startServer();
+startServer().catch((err) => {
+  console.error('[AVG WALLPAPERS] Fatal server startup error:', err);
+  process.exit(1);
+});

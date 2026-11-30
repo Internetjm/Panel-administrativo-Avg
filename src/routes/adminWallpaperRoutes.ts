@@ -94,10 +94,16 @@ router.get('/', requireAdminAuth, (req: AuthenticatedRequest, res: Response) => 
         cr.categoria_cuenta_id as cuenta_categoria_id,
         cr.notas as cuenta_notas,
         cr.limite_entregas as cuenta_limite_entregas,
-        cr.total_entregas as cuenta_total_entregas
+        cr.total_entregas as cuenta_total_entregas,
+        w.avg_profile_id as profile_id,
+        ap.name as avg_profile_name,
+        ap.country as avg_profile_country,
+        ap.carrier as avg_profile_carrier,
+        ap.method as avg_profile_method
       FROM wallpapers w
       LEFT JOIN usuarios_admin u ON (u.usuario = w.creado_por OR u.id = w.usuario_id)
       LEFT JOIN cuentas_regalo cr ON (cr.wallpaper_id = w.cod_wallpaper OR cr.id = w.cuenta_id)
+      LEFT JOIN avg_vpn_profiles ap ON ap.id = w.avg_profile_id
       ${whereSql}
       ORDER BY w.cod_wallpaper DESC
       LIMIT ? OFFSET ?
@@ -138,10 +144,16 @@ router.get('/:id', requireAdminAuth, (req: AuthenticatedRequest, res: Response) 
         cr.categoria_cuenta_id as cuenta_categoria_id,
         cr.notas as cuenta_notas,
         cr.limite_entregas as cuenta_limite_entregas,
-        cr.total_entregas as cuenta_total_entregas
+        cr.total_entregas as cuenta_total_entregas,
+        w.avg_profile_id as profile_id,
+        ap.name as avg_profile_name,
+        ap.country as avg_profile_country,
+        ap.carrier as avg_profile_carrier,
+        ap.method as avg_profile_method
       FROM wallpapers w
       LEFT JOIN usuarios_admin u ON (u.usuario = w.creado_por OR u.id = w.usuario_id)
       LEFT JOIN cuentas_regalo cr ON (cr.wallpaper_id = w.cod_wallpaper OR cr.id = w.cuenta_id)
+      LEFT JOIN avg_vpn_profiles ap ON ap.id = w.avg_profile_id
       WHERE w.cod_wallpaper = ?
     `).get(req.params.id);
     if (!item) {
@@ -695,6 +707,45 @@ router.put('/:id', requireAdminAuth, async (req: AuthenticatedRequest, res: Resp
       finalCategoria = matched ? matched.nombre : trimmedCat;
     }
 
+    // Optional 1-to-1 AVG VPN Profile association (profile_id / avg_profile_id)
+    const hasProfileField =
+      Object.prototype.hasOwnProperty.call(req.body, 'profile_id') ||
+      Object.prototype.hasOwnProperty.call(req.body, 'avg_profile_id');
+    let finalAvgProfileId: string | null = existing.avg_profile_id || null;
+
+    if (hasProfileField) {
+      const rawProfileId =
+        req.body.profile_id !== undefined ? req.body.profile_id : req.body.avg_profile_id;
+      const trimmedProfileId =
+        rawProfileId === null || rawProfileId === undefined ? '' : String(rawProfileId).trim();
+
+      if (!trimmedProfileId) {
+        finalAvgProfileId = null;
+      } else {
+        const profileExists = db
+          .prepare('SELECT id, name FROM avg_vpn_profiles WHERE id = ?')
+          .get(trimmedProfileId) as { id: string; name: string } | undefined;
+        if (!profileExists) {
+          return res.status(404).json({
+            codigo: 1,
+            mensaje: `El perfil AVG "${trimmedProfileId}" no existe.`
+          });
+        }
+
+        const conflictWall = db
+          .prepare('SELECT cod_wallpaper, nombre FROM wallpapers WHERE avg_profile_id = ? AND cod_wallpaper != ?')
+          .get(trimmedProfileId, id) as { cod_wallpaper: number; nombre: string } | undefined;
+        if (conflictWall) {
+          return res.status(409).json({
+            codigo: 1,
+            mensaje: `El perfil "${profileExists.name}" ya está asociado 1 a 1 al wallpaper #${conflictWall.cod_wallpaper} ("${conflictWall.nombre}"). Desasócialo primero.`
+          });
+        }
+
+        finalAvgProfileId = trimmedProfileId;
+      }
+    }
+
     db.prepare(`
       UPDATE wallpapers SET
         nombre = COALESCE(?, nombre),
@@ -708,7 +759,8 @@ router.put('/:id', requireAdminAuth, async (req: AuthenticatedRequest, res: Resp
         resolucion = COALESCE(?, resolucion),
         autor = COALESCE(?, autor),
         cuenta_id = ?,
-        tiene_regalo = ?
+        tiene_regalo = ?,
+        avg_profile_id = ?
       WHERE cod_wallpaper = ?
     `).run(
       nombre,
@@ -723,6 +775,7 @@ router.put('/:id', requireAdminAuth, async (req: AuthenticatedRequest, res: Resp
       autor,
       finalCuentaId,
       finalTieneRegalo,
+      finalAvgProfileId,
       id
     );
 
@@ -734,9 +787,15 @@ router.put('/:id', requireAdminAuth, async (req: AuthenticatedRequest, res: Resp
         cr.password as cuenta_password,
         cr.pin as cuenta_pin,
         cr.categoria_nombre as cuenta_categoria,
-        cr.estado as cuenta_estado
+        cr.estado as cuenta_estado,
+        w.avg_profile_id as profile_id,
+        ap.name as avg_profile_name,
+        ap.country as avg_profile_country,
+        ap.carrier as avg_profile_carrier,
+        ap.method as avg_profile_method
       FROM wallpapers w
       LEFT JOIN cuentas_regalo cr ON (cr.wallpaper_id = w.cod_wallpaper OR cr.id = w.cuenta_id)
+      LEFT JOIN avg_vpn_profiles ap ON ap.id = w.avg_profile_id
       WHERE w.cod_wallpaper = ?
     `).get(id);
 

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { AvgLogo } from './components/AvgLogo';
 import { AccountsTab } from './components/AccountsTab';
-import { FilesTab } from './components/FilesTab';
+import { AvgFilesTab } from './components/AvgFilesTab';
 import { MessagesTab } from './components/MessagesTab';
 import {
   LayoutDashboard,
@@ -107,6 +107,12 @@ interface Wallpaper {
   cuenta_limite_entregas?: number;
   cuenta_total_entregas?: number;
   tiene_regalo?: number;
+  profile_id?: string | null;
+  avg_profile_id?: string | null;
+  avg_profile_name?: string | null;
+  avg_profile_country?: string | null;
+  avg_profile_carrier?: string | null;
+  avg_profile_method?: string | null;
 }
 
 interface Category {
@@ -212,6 +218,15 @@ export default function App() {
   const [editWallTags, setEditWallTags] = useState('');
   const [editWallPremium, setEditWallPremium] = useState(false);
   const [editWallActivo, setEditWallActivo] = useState(true);
+  const [editWallProfileId, setEditWallProfileId] = useState('');
+  const [avgProfilesOptions, setAvgProfilesOptions] = useState<Array<{
+    id: string;
+    name: string;
+    country: string;
+    carrier: string;
+    method: string;
+    wallpaper_id?: number | null;
+  }>>([]);
   const [isUpdatingWallpaper, setIsUpdatingWallpaper] = useState(false);
 
   // Account / Gift Association in Upload
@@ -1022,14 +1037,31 @@ export default function App() {
     setEditWallTags(wall.tags || '');
     setEditWallPremium(!!wall.es_premium);
     setEditWallActivo(wall.activo !== undefined ? !!wall.activo : true);
+    setEditWallProfileId(wall.profile_id || wall.avg_profile_id || '');
+    authFetch('/api/admin/avg-vpn/profiles')
+      .then(r => r.json())
+      .then(d => {
+        if (d?.ok && Array.isArray(d.profiles)) {
+          setAvgProfilesOptions(d.profiles.map((p: any) => ({
+            id: p.id,
+            name: p.name,
+            country: p.country,
+            carrier: p.carrier,
+            method: p.method,
+            wallpaper_id: p.wallpaper_id ?? null,
+          })));
+        }
+      })
+      .catch(() => {});
   };
 
-  // Submit Wallpaper Edit (Change category, name, tags, description)
+  // Submit Wallpaper Edit (Change category, name, tags, description, profile_id)
   const handleUpdateWallpaper = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingWallpaper) return;
     setIsUpdatingWallpaper(true);
     try {
+      const nextProfileId = editWallProfileId.trim() || null;
       const res = await authFetch(`/api/admin/wallpapers/${editingWallpaper.cod_wallpaper}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -1039,16 +1071,18 @@ export default function App() {
           descripcion: editWallDesc.trim(),
           tags: editWallTags.trim(),
           es_premium: editWallPremium ? 1 : 0,
-          activo: editWallActivo ? 1 : 0
+          activo: editWallActivo ? 1 : 0,
+          profile_id: nextProfileId
         })
       });
       const data = await res.json();
       if (data.codigo === 0) {
-        showToast('¡Wallpaper y categoría actualizados con éxito!');
+        showToast('¡Wallpaper actualizado con éxito!');
         setEditingWallpaper(null);
         loadWallpapers();
         loadCategories();
         if (selectedWallpaperDetail && selectedWallpaperDetail.cod_wallpaper === editingWallpaper.cod_wallpaper) {
+          const matchedProfile = avgProfilesOptions.find(p => p.id === nextProfileId);
           setSelectedWallpaperDetail(prev => prev ? {
             ...prev,
             nombre: editWallName.trim(),
@@ -1056,7 +1090,10 @@ export default function App() {
             descripcion: editWallDesc.trim(),
             tags: editWallTags.trim(),
             es_premium: editWallPremium ? 1 : 0,
-            activo: editWallActivo ? 1 : 0
+            activo: editWallActivo ? 1 : 0,
+            profile_id: nextProfileId,
+            avg_profile_id: nextProfileId,
+            avg_profile_name: matchedProfile?.name || null
           } : null);
         }
       } else {
@@ -1852,13 +1889,13 @@ export default function App() {
               >
                 <FileCode className="w-4 h-4" />
                 <div className="flex-1 text-left flex items-center justify-between">
-                  <span>Archivos .dark</span>
+                  <span>Archivos AVG</span>
                   <span className={`text-[10px] px-1.5 py-0.5 rounded-md font-bold ${
                     activeTab === 'files'
                       ? 'bg-indigo-500/30 text-white border border-indigo-400/30'
                       : 'bg-slate-800 text-slate-300'
                   }`}>
-                    ⚡
+                    .avg
                   </span>
                 </div>
               </button>
@@ -2045,13 +2082,13 @@ export default function App() {
           >
             <FileCode className="w-4 h-4" />
             <div className="flex-1 text-left flex items-center justify-between">
-              <span>Archivos .dark</span>
+              <span>Archivos AVG</span>
               <span className={`text-[10px] px-1.5 py-0.5 rounded-md font-bold ${
                 activeTab === 'files'
                   ? 'bg-indigo-500/30 text-white border border-indigo-400/30'
                   : 'bg-slate-800 text-slate-300'
               }`}>
-                ⚡
+                .avg
               </span>
             </div>
           </button>
@@ -2870,9 +2907,9 @@ export default function App() {
             />
           )}
 
-          {/* TAB: GESTIÓN DE ARCHIVOS .DARK (DARK TUNNEL) */}
+          {/* TAB: GESTIÓN DE ARCHIVOS .AVG (PLATAFORMA AVG WALLPAPERS) */}
           {activeTab === 'files' && (
-            <FilesTab
+            <AvgFilesTab
               token={token}
               onNavigateToConfig={() => setActiveTab('config')}
             />
@@ -3915,79 +3952,45 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* CARD 3: Dark Tunnel Python FastAPI Service */}
+                {/* CARD 3: Archivos AVG & Aprovisionamiento Bot Telegram */}
                 <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-6 space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <h3 className="text-sm font-semibold text-white flex items-center gap-2">
                       <FileCode className="w-4 h-4 text-indigo-400" />
-                      Servicio de Cifrado Dark Tunnel (.dark / FastAPI)
+                      Motor Nativo de Archivos .AVG & Generador 24h
                     </h3>
-                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-500/10 text-indigo-300 border border-indigo-500/20 self-start sm:self-auto">
-                      uvicorn :8000
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 self-start sm:self-auto">
+                      Java Properties XML UTF-8
                     </span>
                   </div>
 
                   <p className="text-xs text-slate-400">
-                    Conexión con la API externa en Python que cifra y descifra las configuraciones de túnel en formato <code className="text-indigo-300">darktunnel://...</code>.
+                    Generación directa e independiente sin dependencia de microservicios externos de Python. El sistema soporta 9 protocolos (SSH Direct, Proxy, SSL, SlowDNS, UDP/Hysteria, V2Ray/Xray 26.x, BHTTP, HCR) y aplica vigencia exacta de 24 horas por Device UUID.
                   </p>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                        URL de la API Dark Tunnel (VPS)
-                      </label>
-                      <input
-                        type="text"
-                        disabled={admin?.rol !== 'SUPERADMIN'}
-                        value={darktunnelApiUrl}
-                        onChange={e => setDarktunnelApiUrl(e.target.value)}
-                        placeholder="http://IP_VPS:8000"
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white font-mono outline-none focus:border-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed"
-                      />
-                      <p className="text-[11px] text-slate-500 mt-1">
-                        Ejemplo: <code className="text-indigo-300">http://153.75.230.42:8000</code>
-                      </p>
+                  <div className="p-3 bg-slate-950 border border-slate-800 rounded-xl space-y-2 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-400">Endpoint Público de Generación:</span>
+                      <code className="text-emerald-400 font-mono text-[11px]">POST /api/archivos-avg/generar</code>
                     </div>
-
-                    <div>
-                      <div className="flex items-center justify-between mb-1.5">
-                        <label className="block text-xs font-semibold text-slate-300">
-                          Clave de API X-API-Key (Opcional)
-                        </label>
-                        {admin?.rol === 'SUPERADMIN' && (
-                          <button
-                            type="button"
-                            onClick={() => setShowDarktunnelKey(!showDarktunnelKey)}
-                            className="text-[11px] text-indigo-400 hover:text-indigo-300 flex items-center gap-1 font-medium"
-                          >
-                            {showDarktunnelKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                            <span>{showDarktunnelKey ? 'Ocultar' : 'Ver Clave'}</span>
-                          </button>
-                        )}
-                      </div>
-                      <input
-                        type={admin?.rol === 'SUPERADMIN' && showDarktunnelKey ? 'text' : 'password'}
-                        disabled={admin?.rol !== 'SUPERADMIN'}
-                        value={darktunnelApiKey}
-                        onChange={e => setDarktunnelApiKey(e.target.value)}
-                        placeholder="Dejar vacío si no requiere autenticación"
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white font-mono outline-none focus:border-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed"
-                      />
-                      <p className="text-[11px] text-slate-500 mt-1">
-                        Se enviará en la cabecera <code className="text-indigo-300">X-API-Key</code> si está definida.
-                      </p>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-400">Webhook Confirmación Bot Telegram:</span>
+                      <code className="text-sky-400 font-mono text-[11px]">POST /api/bot/cuentas/confirmacion</code>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-400">Vigencia Dinámica de Archivos:</span>
+                      <span className="text-amber-300 font-bold">24 Horas Exactas (file.validade)</span>
                     </div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-3 pt-1">
                     <button
                       type="button"
-                      disabled={testingDarktunnel}
-                      onClick={handleTestDarktunnel}
-                      className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-indigo-300 border border-slate-700/80 rounded-xl text-xs font-medium flex items-center gap-2 transition disabled:opacity-50"
+                      onClick={() => setActiveTab('files')}
+                      className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold flex items-center gap-2 transition cursor-pointer"
                     >
-                      {testingDarktunnel ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5" />}
-                      <span>Probar Conexión con Dark Tunnel</span>
+                      <Layers className="w-3.5 h-3.5" />
+                      <span>Ir a Gestión de Archivos .AVG</span>
                     </button>
                   </div>
                 </div>
@@ -5477,6 +5480,31 @@ export default function App() {
                   placeholder="goku, dragon ball, anime, hd, amoled"
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-indigo-500"
                 />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                  Perfil AVG VPN asociado (relación 1 a 1 · opcional)
+                </label>
+                <select
+                  value={editWallProfileId}
+                  onChange={e => setEditWallProfileId(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-indigo-500"
+                >
+                  <option value="">Sin perfil AVG VPN asociado</option>
+                  {avgProfilesOptions.map(p => {
+                    const takenByOther = p.wallpaper_id != null && p.wallpaper_id !== editingWallpaper.cod_wallpaper;
+                    return (
+                      <option key={p.id} value={p.id} disabled={takenByOther}>
+                        [{p.country}] {p.carrier} · {p.name} ({p.id})
+                        {takenByOther ? ` — ocupado por Wallpaper #${p.wallpaper_id}` : ''}
+                      </option>
+                    );
+                  })}
+                </select>
+                <p className="mt-1 text-[10px] text-slate-500">
+                  La app recibirá este <code className="text-slate-300">profile_id</code> al consultar los wallpapers.
+                </p>
               </div>
 
               <div className="grid grid-cols-2 gap-3 pt-1">

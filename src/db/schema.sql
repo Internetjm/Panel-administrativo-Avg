@@ -376,3 +376,109 @@ CREATE TABLE IF NOT EXISTS mensajes_solicitud (
 );
 CREATE INDEX IF NOT EXISTS idx_msg_solicitud ON mensajes_solicitud(solicitud_id);
 
+-- ==============================================================================
+-- 15. MÓDULO ARCHIVOS AVG (.AVG) - JAVA PROPERTIES XML / 9 PROTOCOLOS
+-- ==============================================================================
+
+-- 15.1 Plantillas de Archivos .avg
+CREATE TABLE IF NOT EXISTS plantillas_avg (
+  id                    INTEGER PRIMARY KEY AUTOINCREMENT,
+  nombre                TEXT NOT NULL,
+  protocolo             TEXT NOT NULL, -- 'SSH Direct', 'SSH Proxy / Inject', 'SSL', 'Payload + SSL', 'SlowDNS', 'UDP / Hysteria', 'V2Ray / Xray', 'BHTTP', 'HCR'
+  tunnel_type           INTEGER NOT NULL DEFAULT 7, -- 1..9
+  operador_id           INTEGER DEFAULT NULL,
+  operador_nombre       TEXT DEFAULT '',
+  operador_bandera      TEXT DEFAULT '',
+  flag                  TEXT DEFAULT 'co', -- Código ISO minúscula
+  info                  TEXT DEFAULT '',
+  file_msg              TEXT DEFAULT '',
+  server_ip             TEXT DEFAULT '',
+  server_port           INTEGER DEFAULT 0,
+  server_user           TEXT DEFAULT '',
+  server_pass           TEXT DEFAULT '',
+  proxy_ip              TEXT DEFAULT '',
+  proxy_port            INTEGER DEFAULT 0,
+  ssl_port              INTEGER DEFAULT 0,
+  payload               TEXT DEFAULT '',
+  sni                   TEXT DEFAULT '',
+  slowdns               TEXT DEFAULT '',
+  slowchave             TEXT DEFAULT '',
+  nameserver            TEXT DEFAULT '',
+  udp_server            TEXT DEFAULT '',
+  udp_port              INTEGER DEFAULT 0,
+  udp_auth              TEXT DEFAULT '',
+  udp_obfs              TEXT DEFAULT '',
+  udp_up                TEXT DEFAULT '',
+  udp_down              TEXT DEFAULT '',
+  json_v2ray            TEXT DEFAULT '',
+  is_v2ray              INTEGER NOT NULL DEFAULT 0,
+  app_version_code      INTEGER NOT NULL DEFAULT 1,
+  proteger              INTEGER NOT NULL DEFAULT 1,
+  pedir_login           INTEGER NOT NULL DEFAULT 0,
+  bloquear_root         INTEGER NOT NULL DEFAULT 0,
+  validade_original     INTEGER DEFAULT NULL,
+  contenido_xml         TEXT NOT NULL,
+  notas                 TEXT DEFAULT '',
+  activo                INTEGER NOT NULL DEFAULT 1,
+  total_entregas        INTEGER NOT NULL DEFAULT 0,
+  creado_por            TEXT NOT NULL DEFAULT 'admin',
+  creado_en             TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+  actualizado_en        TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+  FOREIGN KEY (operador_id) REFERENCES operadores_moviles(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS idx_pavg_activo ON plantillas_avg(activo);
+CREATE INDEX IF NOT EXISTS idx_pavg_tunnel ON plantillas_avg(tunnel_type);
+CREATE INDEX IF NOT EXISTS idx_pavg_operador ON plantillas_avg(operador_id);
+
+-- 15.2 Asociación N:M entre Plantillas AVG y Wallpapers Premium
+CREATE TABLE IF NOT EXISTS plantillas_wallpapers (
+  id                    INTEGER PRIMARY KEY AUTOINCREMENT,
+  plantilla_id          INTEGER NOT NULL,
+  wallpaper_id          INTEGER NOT NULL,
+  horas_duracion        INTEGER NOT NULL DEFAULT 24,
+  creado_en             TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+  UNIQUE(plantilla_id, wallpaper_id),
+  FOREIGN KEY (plantilla_id) REFERENCES plantillas_avg(id) ON DELETE CASCADE,
+  FOREIGN KEY (wallpaper_id) REFERENCES wallpapers(cod_wallpaper) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_pw_plantilla ON plantillas_wallpapers(plantilla_id);
+CREATE INDEX IF NOT EXISTS idx_pw_wallpaper ON plantillas_wallpapers(wallpaper_id);
+
+-- 15.3 Cuentas Generadas por Dispositivo (Validez 24h & Puntos de Enganche para Bot)
+CREATE TABLE IF NOT EXISTS cuentas_dispositivo (
+  id                    INTEGER PRIMARY KEY AUTOINCREMENT,
+  device_uuid           TEXT NOT NULL,
+  plantilla_id          INTEGER NOT NULL,
+  usuario               TEXT NOT NULL,
+  clave                 TEXT NOT NULL,
+  expira_en             INTEGER NOT NULL, -- Epoch en milisegundos
+  estado                TEXT NOT NULL DEFAULT 'activa', -- 'pendiente', 'activa', 'error', 'vencida'
+  creada_en             TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+  provisionada_en       TEXT DEFAULT NULL,
+  error_mensaje         TEXT DEFAULT NULL,
+  meta_json             TEXT DEFAULT '{}',
+  ultimo_entregado_en   TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+  veces_entregada       INTEGER NOT NULL DEFAULT 1,
+  FOREIGN KEY (plantilla_id) REFERENCES plantillas_avg(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_cuentas_device_plantilla ON cuentas_dispositivo(device_uuid, plantilla_id, estado);
+CREATE INDEX IF NOT EXISTS idx_cuentas_expira ON cuentas_dispositivo(expira_en);
+CREATE INDEX IF NOT EXISTS idx_cuentas_estado ON cuentas_dispositivo(estado);
+
+-- 15.4 Historial de Entregas / Descargas de Archivos .avg
+CREATE TABLE IF NOT EXISTS historial_entregas_avg (
+  id                    INTEGER PRIMARY KEY AUTOINCREMENT,
+  plantilla_id          INTEGER NOT NULL,
+  plantilla_nombre      TEXT NOT NULL,
+  protocolo             TEXT NOT NULL,
+  operador_nombre       TEXT DEFAULT '',
+  device_uuid           TEXT NOT NULL,
+  usuario               TEXT NOT NULL,
+  expira_en             INTEGER NOT NULL,
+  es_reentrega          INTEGER NOT NULL DEFAULT 0,
+  ip_hash               TEXT NOT NULL DEFAULT '',
+  creado_en             TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+CREATE INDEX IF NOT EXISTS idx_hist_avg_device ON historial_entregas_avg(device_uuid);
+CREATE INDEX IF NOT EXISTS idx_hist_avg_plantilla ON historial_entregas_avg(plantilla_id);
+
