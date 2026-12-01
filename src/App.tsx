@@ -1700,12 +1700,12 @@ export default function App() {
       )}
 
       {/* Top Navbar */}
-      <header className="h-16 bg-slate-900/90 border-b border-slate-800/80 backdrop-blur-md sticky top-0 z-30 px-3 sm:px-6 flex items-center justify-between">
-        <div className="flex items-center gap-2 sm:gap-3">
+      <header className="h-16 bg-slate-900/90 border-b border-slate-800/80 backdrop-blur-md sticky top-0 z-30 px-3 sm:px-6 flex items-center justify-between w-full">
+        <div className="flex items-center gap-1.5 sm:gap-3 min-w-0 flex-1 mr-2">
           {/* Mobile Drawer Toggle */}
           <button
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-xl md:hidden transition"
+            className="p-1.5 -ml-1 text-slate-400 hover:text-white hover:bg-slate-800 rounded-xl md:hidden transition shrink-0"
             aria-label="Abrir menú"
           >
             {mobileMenuOpen ? <X className="w-5 h-5 text-indigo-400" /> : <Menu className="w-5 h-5" />}
@@ -1714,14 +1714,13 @@ export default function App() {
           <div className="p-1.5 bg-slate-900 border border-slate-800 rounded-xl shadow-md shrink-0 flex items-center justify-center">
             <AvgLogo className="w-6 h-6 sm:w-7 sm:h-7" />
           </div>
-          <div className="truncate">
-            <div className="flex items-center gap-1.5 sm:gap-2">
-              <span className="font-bold text-white tracking-tight text-sm sm:text-base truncate">AVG WALLPAPERS</span>
-              <span className="text-[9px] sm:text-[10px] uppercase font-semibold px-1.5 sm:px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 shrink-0">
-                PROD API
+          <div className="min-w-0 flex-1 truncate">
+            <div className="flex items-center gap-1.5">
+              <span className="font-bold text-white tracking-tight text-xs sm:text-base truncate">AVG WALLPAPERS</span>
+              <span className="text-[8px] sm:text-[10px] uppercase font-semibold px-1 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 shrink-0 hidden xs:inline-block">
+                PROD
               </span>
             </div>
-            <p className="text-[10px] sm:text-[11px] text-slate-400 hidden lg:block">Panel de Gestión y Almacenamiento Seguro</p>
           </div>
         </div>
 
