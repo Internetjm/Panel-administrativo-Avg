@@ -816,7 +816,8 @@ export function generateAvgXmlForDevice(
     fields.serverUser = '';
     fields.serverPass = '';
   } else if (tunnelType === 7 || isV2ray) {
-    // V2Ray: inyectar UUID del dispositivo
+    // V2Ray: asignar usuario en ServerUser para validación y UUID del dispositivo en Xray
+    fields.serverUser = usuario;
     const v2rayId = deviceUuidToV2rayId(deviceUuid);
     let xrayJson: any;
 

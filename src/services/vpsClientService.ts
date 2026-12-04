@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import zlib from 'zlib';
 import { getDb } from '../config/db';
 import { decryptSecret, validateVpsUrl } from './avgSecretCrypto';
 import {
@@ -382,6 +383,56 @@ export interface GeneratedProfileItem {
   warnings: string[];
 }
 
+function escapeXmlValue(str: string): string {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+/**
+ * Populates an empty <entry key="ServerUser"></entry> (or missing ServerUser entry)
+ * in a generated .avg XML string with the given username.
+ */
+function injectServerUserInAvgXml(xml: string, username: string): string {
+  const cleanUser = (username || '').trim();
+  if (!xml || !cleanUser) return xml;
+  const escaped = escapeXmlValue(cleanUser);
+
+  if (/<entry\s+key="ServerUser"\s*>\s*<\/entry>/i.test(xml)) {
+    return xml.replace(
+      /<entry\s+key="ServerUser"\s*>\s*<\/entry>/i,
+      `<entry key="ServerUser">${escaped}</entry>`
+    );
+  }
+  if (/<entry\s+key="ServerUser"\s*\/>/i.test(xml)) {
+    return xml.replace(
+      /<entry\s+key="ServerUser"\s*\/>/i,
+      `<entry key="ServerUser">${escaped}</entry>`
+    );
+  }
+  if (!/<entry\s+key="ServerUser"/i.test(xml) && /<\/properties>/i.test(xml)) {
+    return xml.replace(
+      /<\/properties>/i,
+      `<entry key="ServerUser">${escaped}</entry>\n</properties>`
+    );
+  }
+  return xml;
+}
+
+function encodeBase64MatchingStyle(buf: Buffer, isUrlSafe: boolean, hadPadding: boolean): string {
+  let b64 = buf.toString('base64');
+  if (isUrlSafe) {
+    b64 = b64.replace(/\+/g, '-').replace(/\//g, '_');
+  }
+  if (!hadPadding) {
+    b64 = b64.replace(/=+$/, '');
+  }
+  return b64;
+}
+
 /**
  * Resolves the raw .avg file content returned by jm_api.py (/api/v1/render).
  * Prefers cfg.avg directly, falls back to cfg.avg_base64, and finally tries decoding
@@ -405,16 +456,74 @@ function extractAvgContent(cfg: { avg?: string; avg_base64?: string; link?: stri
       try {
         const normalized = raw.replace(/-/g, '+').replace(/_/g, '/');
         const padded = normalized + '='.repeat((4 - (normalized.length % 4)) % 4);
-        const decoded = Buffer.from(padded, 'base64').toString('utf8');
+        const rawBuf = Buffer.from(padded, 'base64');
+        const decodedBuf =
+          rawBuf.length >= 2 && rawBuf[0] === 0x1f && rawBuf[1] === 0x8b
+            ? zlib.gunzipSync(rawBuf)
+            : rawBuf;
+        const decoded = decodedBuf.toString('utf8');
         if (decoded.trim().startsWith('<') && !decoded.includes('\uFFFD')) {
           return decoded;
         }
       } catch {
-        // ignore if avgvpn:// payload is not plain UTF-8 XML
+        // ignore if avgvpn:// payload is encrypted or not plain UTF-8 XML
       }
     }
   }
   return '';
+}
+
+/**
+ * For V2Ray profiles, ensures <entry key="ServerUser"> is populated with the created username
+ * in both the .avg XML and (when base64/gzip-base64 XML) the avgvpn:// link.
+ */
+function ensureV2rayServerUser(
+  method: string,
+  link: string,
+  avg: string,
+  username: string
+): { text: string; avg: string } {
+  const cleanUser = (username || '').trim();
+  if (method !== 'v2ray' || !cleanUser) {
+    return { text: link, avg };
+  }
+
+  let patchedAvg = avg ? injectServerUserInAvgXml(avg, cleanUser) : '';
+  let patchedLink = link;
+
+  if (link && link.trim()) {
+    const prefixMatch = link.trim().match(/^(avgvpn:\/\/)/i);
+    const prefix = prefixMatch ? prefixMatch[1] : '';
+    const payload = prefix ? link.trim().slice(prefix.length).trim() : link.trim();
+
+    if (payload && /^[A-Za-z0-9+/=_-]+$/.test(payload)) {
+      const isUrlSafe = /[-_]/.test(payload) && !/[+/]/.test(payload);
+      const hadPadding = payload.endsWith('=');
+      try {
+        const normalized = payload.replace(/-/g, '+').replace(/_/g, '/');
+        const padded = normalized + '='.repeat((4 - (normalized.length % 4)) % 4);
+        const rawBuf = Buffer.from(padded, 'base64');
+        const isGzip = rawBuf.length >= 2 && rawBuf[0] === 0x1f && rawBuf[1] === 0x8b;
+        const decodedBuf = isGzip ? zlib.gunzipSync(rawBuf) : rawBuf;
+        const decodedStr = decodedBuf.toString('utf8');
+
+        if (decodedStr.includes('<properties') && !decodedStr.includes('\uFFFD')) {
+          const updatedXml = injectServerUserInAvgXml(decodedStr, cleanUser);
+          if (!patchedAvg) {
+            patchedAvg = updatedXml;
+          }
+          const outBuf = isGzip
+            ? zlib.gzipSync(Buffer.from(updatedXml, 'utf8'))
+            : Buffer.from(updatedXml, 'utf8');
+          patchedLink = `${prefix}${encodeBase64MatchingStyle(outBuf, isUrlSafe, hadPadding)}`;
+        }
+      } catch {
+        // Keep original link untouched if encrypted or non-XML payload
+      }
+    }
+  }
+
+  return { text: patchedLink, avg: patchedAvg };
 }
 
 /**
@@ -475,10 +584,17 @@ export async function generateForSingleProfile(
         source: opts.source || 'public_api',
       });
 
+      const patched = ensureV2rayServerUser(
+        profile.method,
+        cfg.link || '',
+        extractAvgContent(cfg),
+        accountObj.username
+      );
+
       return {
         ok: true,
-        text: cfg.link || '',
-        avg: extractAvgContent(cfg),
+        text: patched.text,
+        avg: patched.avg,
         title: buildPublicProfileTitle(profile),
         id: profile.id,
         name: profile.name,
@@ -640,10 +756,16 @@ export async function generateForManyProfiles(
             expires_at: acct.expires_at,
             source: opts.source || 'public_api',
           });
+          const patched = ensureV2rayServerUser(
+            profile.method,
+            cfg.link || '',
+            extractAvgContent(cfg),
+            acct.username
+          );
           items.push({
             ok: true,
-            text: cfg.link || '',
-            avg: extractAvgContent(cfg),
+            text: patched.text,
+            avg: patched.avg,
             title: buildPublicProfileTitle(profile),
             id: profile.id,
             name: profile.name,
@@ -708,10 +830,16 @@ export async function generateForManyProfiles(
                 expires_at: acct.expires_at,
                 source: opts.source || 'public_api',
               });
+              const patched = ensureV2rayServerUser(
+                entry.profile.method,
+                cfg.link || '',
+                extractAvgContent(cfg),
+                acct.username
+              );
               items.push({
                 ok: true,
-                text: cfg.link || '',
-                avg: extractAvgContent(cfg),
+                text: patched.text,
+                avg: patched.avg,
                 title: buildPublicProfileTitle(entry.profile),
                 id: entry.profile.id,
                 name: entry.profile.name,
