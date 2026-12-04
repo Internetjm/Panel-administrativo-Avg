@@ -923,32 +923,32 @@ void mostrarAnuncioYReclamarAutomaticamente({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="w-full md:w-auto grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-2">
           {isSuperAdmin && ((stats?.totalAccounts ?? 0) > 0 || categories.length > 0) && (
             <button
               onClick={requestResetAllData}
-              className="px-3 py-2 bg-slate-900 hover:bg-rose-950/40 text-slate-400 hover:text-rose-300 border border-slate-800 hover:border-rose-500/30 rounded-xl text-xs flex items-center gap-1.5 transition cursor-pointer"
+              className="col-span-2 sm:col-span-1 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 bg-slate-900 hover:bg-rose-950/40 text-slate-400 hover:text-rose-300 border border-slate-800 hover:border-rose-500/30 rounded-xl text-xs flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap"
               title="Borrar todas las cuentas y categorías (Solo Superadmin)"
             >
-              <Trash2 className="w-3.5 h-3.5" />
+              <Trash2 className="w-3.5 h-3.5 shrink-0" />
               <span>Dejar en 0</span>
             </button>
           )}
 
           <button
             onClick={openJsonBatchModal}
-            className="px-3.5 py-2.5 bg-slate-900 hover:bg-slate-800 text-indigo-300 border border-indigo-500/35 hover:border-indigo-400/60 font-semibold rounded-xl text-xs flex items-center gap-2 transition active:scale-95 cursor-pointer"
+            className="px-3 sm:px-3.5 py-2.5 min-h-[44px] sm:min-h-0 bg-slate-900 hover:bg-slate-800 text-indigo-300 border border-indigo-500/35 hover:border-indigo-400/60 font-semibold rounded-xl text-xs flex items-center justify-center gap-1.5 sm:gap-2 transition active:scale-95 cursor-pointer whitespace-nowrap"
             title="Cargar varias cuentas pegando o subiendo un archivo JSON"
           >
-            <FileJson className="w-4 h-4 text-indigo-400" />
+            <FileJson className="w-4 h-4 text-indigo-400 shrink-0" />
             <span>Importar JSON</span>
           </button>
 
           <button
             onClick={openNewAccountModal}
-            className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-xl text-xs flex items-center gap-2 shadow-md shadow-indigo-600/20 transition active:scale-95 cursor-pointer"
+            className="px-3 sm:px-4 py-2.5 min-h-[44px] sm:min-h-0 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-xl text-xs flex items-center justify-center gap-1.5 sm:gap-2 shadow-md shadow-indigo-600/20 transition active:scale-95 cursor-pointer whitespace-nowrap"
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-4 h-4 shrink-0" />
             <span>Registrar Cuentas</span>
           </button>
         </div>
@@ -1141,18 +1141,18 @@ void mostrarAnuncioYReclamarAutomaticamente({
               <p className="text-slate-400 text-xs max-w-md mx-auto mt-1 mb-4">
                 Comienza registrando cuentas de regalo para premiar a los usuarios que desbloqueen wallpapers premium.
               </p>
-              <div className="flex flex-wrap items-center justify-center gap-2">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2 max-w-xs sm:max-w-none mx-auto">
                 <button
                   onClick={openNewAccountModal}
-                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-xl text-xs inline-flex items-center gap-2 shadow-sm shadow-indigo-600/20 cursor-pointer"
+                  className="px-4 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-xl text-xs inline-flex items-center justify-center gap-2 shadow-sm shadow-indigo-600/20 cursor-pointer"
                 >
-                  <Plus className="w-4 h-4" /> Registrar Cuentas
+                  <Plus className="w-4 h-4 shrink-0" /> Registrar Cuentas
                 </button>
                 <button
                   onClick={openJsonBatchModal}
-                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-indigo-300 border border-indigo-500/30 font-semibold rounded-xl text-xs inline-flex items-center gap-2 cursor-pointer"
+                  className="px-4 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 bg-slate-900 hover:bg-slate-800 text-indigo-300 border border-indigo-500/30 font-semibold rounded-xl text-xs inline-flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  <FileJson className="w-4 h-4" /> Importar JSON
+                  <FileJson className="w-4 h-4 shrink-0" /> Importar JSON
                 </button>
               </div>
             </div>
@@ -1961,24 +1961,26 @@ void mostrarAnuncioYReclamarAutomaticamente({
       {/* MODAL: REGISTRAR / EDITAR CUENTA */}
       {/* ============================================================================== */}
       {showAccountModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm">
-          <div className="w-full max-w-lg bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden shadow-2xl flex flex-col max-h-[92vh]">
-            <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/40">
-              <div className="flex items-center gap-2">
-                <Gift className="w-4 h-4 text-indigo-400" />
-                <h3 className="font-bold text-white text-sm">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm">
+          <div className="w-full max-w-lg bg-slate-900 border-t sm:border border-slate-800 rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-2xl flex flex-col max-h-[95dvh] sm:max-h-[92vh]">
+            <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-800 flex items-center justify-between gap-2 bg-slate-950/40 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <Gift className="w-4 h-4 text-indigo-400 shrink-0" />
+                <h3 className="font-bold text-white text-sm truncate">
                   {editingAccountId ? 'Editar Cuenta de Regalo' : 'Registrar Nueva Cuenta de Regalo'}
                 </h3>
               </div>
               <button
+                type="button"
                 onClick={() => setShowAccountModal(false)}
-                className="text-slate-400 hover:text-white p-1 rounded-lg"
+                className="text-slate-400 hover:text-white min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl hover:bg-slate-800 transition shrink-0 cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5 sm:w-4 sm:h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveAccount} className="p-5 overflow-y-auto space-y-4">
+            <form onSubmit={handleSaveAccount} className="flex-1 min-h-0 flex flex-col">
+              <div className="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-5 space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1">
                   Categoría de Cuenta / Servicio <span className="text-rose-400">*</span>
@@ -1987,7 +1989,7 @@ void mostrarAnuncioYReclamarAutomaticamente({
                   value={accCategory}
                   onChange={e => setAccCategory(Number(e.target.value))}
                   required
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/20"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 sm:py-2 text-sm sm:text-xs text-white outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/20"
                 >
                   <option value="">-- Seleccionar Categoría --</option>
                   {categories.map(c => (
@@ -2010,7 +2012,7 @@ void mostrarAnuncioYReclamarAutomaticamente({
                     placeholder="cuenta@servicio.com"
                     value={accEmail}
                     onChange={e => setAccEmail(e.target.value)}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/20"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 sm:py-2 text-sm sm:text-xs text-white outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/20"
                   />
                 </div>
 
@@ -2024,7 +2026,7 @@ void mostrarAnuncioYReclamarAutomaticamente({
                     placeholder="PasswordSegura2026!"
                     value={accPassword}
                     onChange={e => setAccPassword(e.target.value)}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/20 font-mono"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 sm:py-2 text-sm sm:text-xs text-white outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/20 font-mono"
                   />
                 </div>
               </div>
@@ -2039,16 +2041,16 @@ void mostrarAnuncioYReclamarAutomaticamente({
                   placeholder="Ej. 1234 (opcional)"
                   value={accPin}
                   onChange={e => setAccPin(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/20 font-mono"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 sm:py-2 text-sm sm:text-xs text-white outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/20 font-mono"
                 />
               </div>
 
               {/* 1. Límite de Entregas / Cupo Configurable */}
-              <div className="p-3.5 bg-slate-950/70 border border-slate-800 rounded-2xl space-y-3">
-                <div className="flex items-center justify-between">
+              <div className="p-3 sm:p-3.5 bg-slate-950/70 border border-slate-800 rounded-2xl space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
                   <label className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                    <Users className="w-3.5 h-3.5 text-indigo-400" />
-                    <span>Límite de Asignaciones (Cupo de Usuarios)</span>
+                    <Users className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+                    <span>Límite de Asignaciones (Cupo)</span>
                   </label>
                   <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-300 border border-indigo-400/20">
                     {accLimiteEntregas} {accLimiteEntregas === 1 ? 'usuario' : 'usuarios'}
@@ -2059,15 +2061,15 @@ void mostrarAnuncioYReclamarAutomaticamente({
                   ¿A cuántas personas se les puede entregar esta misma cuenta? Cuando las entregas alcancen este tope, la cuenta se <strong>deshabilitará automáticamente</strong> y no volverá a entregarse.
                 </p>
 
-                <div className="flex items-center gap-3">
-                  <div className="w-36">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3">
+                  <div className="w-full sm:w-32">
                     <input
                       type="number"
                       min={1}
                       max={10000}
                       value={accLimiteEntregas}
                       onChange={e => setAccLimiteEntregas(Math.max(1, parseInt(e.target.value || '1', 10)))}
-                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-mono font-bold outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/20"
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 sm:py-2 text-sm sm:text-xs text-white font-mono font-bold outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/20"
                     />
                   </div>
 
@@ -2078,29 +2080,29 @@ void mostrarAnuncioYReclamarAutomaticamente({
                         key={n}
                         type="button"
                         onClick={() => setAccLimiteEntregas(n)}
-                        className={`px-2 py-1 rounded-lg text-[10px] font-semibold transition cursor-pointer ${
+                        className={`px-2.5 py-1.5 sm:px-2 sm:py-1 min-h-[34px] sm:min-h-0 rounded-lg text-[11px] sm:text-[10px] font-semibold transition cursor-pointer ${
                           accLimiteEntregas === n
                             ? 'bg-indigo-600 text-white shadow-sm'
                             : 'bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800'
                         }`}
                       >
-                        {n === 1 ? '1 (Única)' : `${n} usuarios`}
+                        {n === 1 ? '1 (Única)' : `${n}`}
                       </button>
                     ))}
                   </div>
                 </div>
 
                 {editingAccountId && accExistingTotalEntregas > 0 && (
-                  <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between text-xs">
+                  <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="text-slate-400 text-[11px]">
                       Entregas realizadas actualmente: <strong className="text-white font-mono">{accExistingTotalEntregas}</strong>
                     </span>
-                    <label className="flex items-center gap-1.5 cursor-pointer text-[11px] text-indigo-300">
+                    <label className="flex items-center gap-1.5 cursor-pointer text-[11px] text-indigo-300 py-1">
                       <input
                         type="checkbox"
                         checked={accResetEntregas}
                         onChange={e => setAccResetEntregas(e.target.checked)}
-                        className="rounded border-slate-700 text-indigo-600 focus:ring-indigo-500"
+                        className="w-4 h-4 rounded border-slate-700 text-indigo-600 focus:ring-indigo-500"
                       />
                       <span>Reiniciar contador a 0</span>
                     </label>
@@ -2124,7 +2126,7 @@ void mostrarAnuncioYReclamarAutomaticamente({
                 <select
                   value={accEstado}
                   onChange={e => setAccEstado(e.target.value as any)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/20"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 sm:py-2 text-sm sm:text-xs text-white outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/20"
                 >
                   <option value="DISPONIBLE">DISPONIBLE (Lista para entregar)</option>
                   <option value="AGOTADA">AGOTADA (Cupo lleno / Deshabilitada)</option>
@@ -2141,14 +2143,14 @@ void mostrarAnuncioYReclamarAutomaticamente({
                   placeholder="Ej. Perfil 3, no cambiar contraseña, válida por 3 meses..."
                   value={accNotas}
                   onChange={e => setAccNotas(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/20 resize-none"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 sm:py-2 text-sm sm:text-xs text-white outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/20 resize-none"
                 />
               </div>
 
               {/* Obligatory Telegram Notification Banner */}
               <div className="flex items-start gap-2.5 p-3 bg-indigo-500/10 border border-indigo-500/20 rounded-xl">
                 <Send className="w-4 h-4 text-indigo-400 mt-0.5 shrink-0" />
-                <div className="text-xs">
+                <div className="text-xs min-w-0">
                   <span className="font-semibold text-white block">
                     Publicación obligatoria en Telegram
                   </span>
@@ -2161,28 +2163,29 @@ void mostrarAnuncioYReclamarAutomaticamente({
               {accError && (
                 <div className="p-3 bg-rose-950/50 border border-rose-500/40 rounded-xl text-xs text-rose-200 flex items-start gap-2">
                   <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-                  <div className="leading-relaxed">
+                  <div className="leading-relaxed min-w-0">
                     <strong className="block text-rose-100 font-semibold mb-0.5">No se pudo registrar la cuenta:</strong>
-                    <span>{accError}</span>
+                    <span className="break-words">{accError}</span>
                   </div>
                 </div>
               )}
+              </div>
 
-              <div className="pt-2 flex items-center justify-end gap-2">
+              <div className="px-4 sm:px-5 py-3 sm:py-3.5 border-t border-slate-800 bg-slate-950/95 grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2 shrink-0 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pb-3.5">
                 <button
                   type="button"
                   onClick={() => setShowAccountModal(false)}
-                  className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-medium cursor-pointer"
+                  className="px-4 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-medium cursor-pointer flex items-center justify-center"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   disabled={savingAccount}
-                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-xl text-xs flex items-center gap-2 shadow-sm shadow-indigo-600/20 cursor-pointer"
+                  className="px-4 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-xl text-xs flex items-center justify-center gap-2 shadow-sm shadow-indigo-600/20 cursor-pointer whitespace-nowrap"
                 >
-                  {savingAccount ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Gift className="w-3.5 h-3.5" />}
-                  <span>{editingAccountId ? 'Actualizar Cuenta' : 'Guardar Cuenta'}</span>
+                  {savingAccount ? <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" /> : <Gift className="w-3.5 h-3.5 shrink-0" />}
+                  <span>{editingAccountId ? 'Actualizar' : 'Guardar'}</span>
                 </button>
               </div>
             </form>

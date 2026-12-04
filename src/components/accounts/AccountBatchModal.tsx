@@ -114,8 +114,8 @@ export const PremiumWallpaperPicker: React.FC<PremiumWallpaperPickerProps> = ({
   };
 
   return (
-    <div className={`${compact ? 'p-3' : 'p-3.5'} bg-slate-950/70 border border-slate-800 rounded-2xl space-y-3`}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className={`${compact ? 'p-2.5 sm:p-3' : 'p-3 sm:p-3.5'} bg-slate-950/70 border border-slate-800 rounded-2xl space-y-3`}>
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
         <label className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
           <Gift className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
           <span>{label}</span>
@@ -132,20 +132,20 @@ export const PremiumWallpaperPicker: React.FC<PremiumWallpaperPickerProps> = ({
       )}
 
       {/* Wildcard / General Option */}
-      <label className="flex items-center gap-2.5 p-2.5 bg-slate-900 border border-slate-800 rounded-xl cursor-pointer hover:border-slate-700 transition">
+      <label className="flex items-start sm:items-center gap-2.5 p-3 sm:p-2.5 min-h-[48px] bg-slate-900 border border-slate-800 rounded-xl cursor-pointer hover:border-slate-700 transition">
         <input
           type="checkbox"
           checked={selectedIds.length === 0}
           onChange={e => {
             if (e.target.checked) onChange([]);
           }}
-          className="w-4 h-4 rounded border-slate-700 text-indigo-600 focus:ring-indigo-500 shrink-0"
+          className="w-4 h-4 mt-0.5 sm:mt-0 rounded border-slate-700 text-indigo-600 focus:ring-indigo-500 shrink-0"
         />
         <div className="text-xs min-w-0">
-          <span className="font-semibold text-white block">
+          <span className="font-semibold text-white block leading-snug">
             Disponible para cualquier Wallpaper Premium (General)
           </span>
-          <span className="text-[10px] text-slate-400 block">
+          <span className="text-[11px] sm:text-[10px] text-slate-400 block mt-0.5 leading-snug">
             Se entregará aleatoriamente en cualquier fondo Premium sin limitarla a fondos específicos.
           </span>
         </div>
@@ -156,11 +156,11 @@ export const PremiumWallpaperPicker: React.FC<PremiumWallpaperPickerProps> = ({
           {/* Category Filter + Search */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div className="relative">
-              <Filter className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Filter className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <select
                 value={selectedCategory}
                 onChange={e => setSelectedCategory(e.target.value)}
-                className="w-full bg-slate-900 border border-slate-800 rounded-xl pl-8 pr-3 py-1.5 text-xs text-slate-200 outline-none focus:border-indigo-500"
+                className="w-full bg-slate-900 border border-slate-800 rounded-xl pl-8 pr-3 py-2.5 sm:py-1.5 text-sm sm:text-xs text-slate-200 outline-none focus:border-indigo-500"
               >
                 <option value="all">
                   Todas las categorías ({premiumWallpapers.length})
@@ -174,13 +174,13 @@ export const PremiumWallpaperPicker: React.FC<PremiumWallpaperPickerProps> = ({
             </div>
 
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
-                placeholder="Buscar wallpaper por nombre o #ID..."
+                placeholder="Buscar wallpaper o #ID..."
                 value={search}
                 onChange={e => setSearch(e.target.value)}
-                className="w-full bg-slate-900 border border-slate-800 rounded-xl pl-8 pr-3 py-1.5 text-xs text-white placeholder-slate-500 outline-none focus:border-indigo-500"
+                className="w-full bg-slate-900 border border-slate-800 rounded-xl pl-8 pr-3 py-2.5 sm:py-1.5 text-sm sm:text-xs text-white placeholder-slate-500 outline-none focus:border-indigo-500"
               />
             </div>
           </div>
@@ -191,7 +191,7 @@ export const PremiumWallpaperPicker: React.FC<PremiumWallpaperPickerProps> = ({
               type="button"
               onClick={selectAllFiltered}
               disabled={filteredWallpapers.length === 0}
-              className="px-2.5 py-1.5 text-[11px] font-semibold bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-200 border border-indigo-500/30 rounded-lg transition cursor-pointer disabled:opacity-40 whitespace-nowrap"
+              className="flex-1 sm:flex-none px-2.5 py-2 sm:py-1.5 min-h-[38px] sm:min-h-0 text-[11px] font-semibold bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-200 border border-indigo-500/30 rounded-lg transition cursor-pointer disabled:opacity-40 text-center"
             >
               {selectedCategory === 'all' && !search.trim()
                 ? `Seleccionar todos (${filteredWallpapers.length})`
@@ -201,22 +201,22 @@ export const PremiumWallpaperPicker: React.FC<PremiumWallpaperPickerProps> = ({
               <button
                 type="button"
                 onClick={selectAllAvailable}
-                className="px-2.5 py-1.5 text-[11px] font-semibold bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 rounded-lg transition cursor-pointer whitespace-nowrap"
+                className="flex-1 sm:flex-none px-2.5 py-2 sm:py-1.5 min-h-[38px] sm:min-h-0 text-[11px] font-semibold bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 rounded-lg transition cursor-pointer text-center"
               >
-                Todos los disponibles ({premiumWallpapers.length})
+                Todos ({premiumWallpapers.length})
               </button>
             ) : null}
             <button
               type="button"
               onClick={() => onChange([])}
-              className="px-2.5 py-1.5 text-[11px] font-semibold bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white border border-slate-800 rounded-lg transition cursor-pointer whitespace-nowrap"
+              className="flex-1 sm:flex-none px-2.5 py-2 sm:py-1.5 min-h-[38px] sm:min-h-0 text-[11px] font-semibold bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white border border-slate-800 rounded-lg transition cursor-pointer text-center"
             >
-              Limpiar selección
+              Limpiar
             </button>
           </div>
 
           {/* Wallpapers Checklist */}
-          <div className={`${compact ? 'max-h-40' : 'max-h-48'} overflow-y-auto space-y-1.5 pr-1`}>
+          <div className={`${compact ? 'max-h-44 sm:max-h-40' : 'max-h-52 sm:max-h-48'} overflow-y-auto space-y-1.5 pr-0.5`}>
             {filteredWallpapers.length === 0 ? (
               <div className="p-3 text-center text-xs text-slate-500 bg-slate-900/50 rounded-xl border border-slate-800/70">
                 No hay wallpapers Premium que coincidan con ese filtro.
@@ -228,45 +228,45 @@ export const PremiumWallpaperPicker: React.FC<PremiumWallpaperPickerProps> = ({
                 return (
                   <label
                     key={w.cod_wallpaper}
-                    className={`flex items-center justify-between gap-2 p-2 rounded-xl border text-xs cursor-pointer transition ${
+                    className={`flex items-center justify-between gap-2 p-2.5 sm:p-2 min-h-[50px] sm:min-h-0 rounded-xl border text-xs cursor-pointer transition ${
                       isChecked
                         ? 'bg-indigo-950/35 border-indigo-500/50 text-white'
                         : 'bg-slate-900/60 border-slate-800/80 text-slate-300 hover:bg-slate-900'
                     }`}
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
                       <input
                         type="checkbox"
                         checked={isChecked}
                         onChange={() => toggleId(w.cod_wallpaper)}
-                        className="w-3.5 h-3.5 rounded border-slate-700 text-indigo-600 focus:ring-indigo-500 shrink-0"
+                        className="w-4 h-4 sm:w-3.5 sm:h-3.5 rounded border-slate-700 text-indigo-600 focus:ring-indigo-500 shrink-0"
                       />
                       {thumbUrl ? (
                         <img
                           src={thumbUrl}
                           alt={w.nombre}
                           referrerPolicy="no-referrer"
-                          className="w-7 h-7 rounded-lg object-cover border border-slate-800 shrink-0"
+                          className="w-8 h-8 sm:w-7 sm:h-7 rounded-lg object-cover border border-slate-800 shrink-0"
                         />
                       ) : (
-                        <div className="w-7 h-7 rounded-lg bg-indigo-950/50 flex items-center justify-center text-indigo-400 font-bold text-[10px] shrink-0">
+                        <div className="w-8 h-8 sm:w-7 sm:h-7 rounded-lg bg-indigo-950/50 flex items-center justify-center text-indigo-400 font-bold text-[10px] shrink-0">
                           <Sparkles className="w-3.5 h-3.5" />
                         </div>
                       )}
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <span className="font-semibold block truncate">{w.nombre}</span>
                         <span className="text-[10px] text-slate-400 block truncate">
                           {w.categoria || 'Sin categoría'} · #{w.cod_wallpaper}
                         </span>
                       </div>
                     </div>
-                    <div className="text-right shrink-0">
-                      <span className="text-[10px] font-medium text-indigo-300 block">
+                    <div className="text-right shrink-0 max-w-[92px] sm:max-w-[140px]">
+                      <span className="text-[10px] font-medium text-indigo-300 block truncate">
                         {w.servicio_actual_nombre || 'Libre'}
                       </span>
                       {w.cuentas_asociadas_count ? (
                         <span className="text-[10px] text-slate-400 font-mono tabular-nums block">
-                          {w.cuentas_asociadas_count} cuenta(s)
+                          {w.cuentas_asociadas_count} cta(s)
                         </span>
                       ) : null}
                     </div>
@@ -762,7 +762,7 @@ export const AccountBatchModal: React.FC<AccountBatchModalProps> = ({
                         const next = effIds.filter(id => id !== wid);
                         onUpdate({ customWallpapers: true, wallpaper_ids: next });
                       }}
-                      className="text-slate-400 hover:text-rose-300 transition cursor-pointer ml-0.5"
+                      className="text-slate-400 hover:text-rose-300 transition cursor-pointer p-1 -mr-0.5"
                       title="Quitar este wallpaper de esta cuenta"
                     >
                       <X className="w-3 h-3" />
@@ -780,7 +780,7 @@ export const AccountBatchModal: React.FC<AccountBatchModalProps> = ({
           </div>
 
           {/* Direct quick controls: 1-click single dropdown + multi-picker button */}
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-1.5 w-full sm:w-auto shrink-0">
             {premiumWallpapers.length > 0 && (
               <select
                 value={singleSelectValue}
@@ -797,7 +797,7 @@ export const AccountBatchModal: React.FC<AccountBatchModalProps> = ({
                   }
                 }}
                 aria-label={`Asignar wallpaper a cuenta #${idx + 1}`}
-                className="bg-slate-950 border border-slate-700/90 hover:border-indigo-500/60 rounded-lg px-2 py-1 text-[11px] text-slate-200 outline-none focus:border-indigo-500 max-w-[185px]"
+                className="flex-1 min-w-0 sm:flex-none bg-slate-950 border border-slate-700/90 hover:border-indigo-500/60 rounded-lg px-2.5 py-2 sm:px-2 sm:py-1 min-h-[40px] sm:min-h-0 text-xs sm:text-[11px] text-slate-200 outline-none focus:border-indigo-500 sm:max-w-[185px]"
               >
                 <option value="">General (sin fijo)</option>
                 {effIds.length > 1 && (
@@ -827,14 +827,14 @@ export const AccountBatchModal: React.FC<AccountBatchModalProps> = ({
                   });
                 }
               }}
-              className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer whitespace-nowrap flex items-center gap-1 ${
+              className={`px-3 py-2 sm:px-2 sm:py-1 min-h-[40px] sm:min-h-0 rounded-lg text-xs sm:text-[11px] font-semibold border transition cursor-pointer whitespace-nowrap flex items-center justify-center gap-1 shrink-0 ${
                 isExpanded
                   ? 'bg-indigo-600 border-indigo-500 text-white'
                   : 'bg-slate-950 border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
               }`}
               title="Elegir varios wallpapers o filtrar por categoría para esta cuenta"
             >
-              <SlidersHorizontal className="w-3 h-3" />
+              <SlidersHorizontal className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
               <span>{isExpanded ? 'Cerrar' : 'Varios'}</span>
             </button>
           </div>
@@ -876,19 +876,19 @@ export const AccountBatchModal: React.FC<AccountBatchModalProps> = ({
   const validCount = activeRows.filter(r => r.correo.trim() && r.password.trim()).length;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-black/85 backdrop-blur-sm">
-      <div className="w-full max-w-4xl bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden shadow-2xl flex flex-col max-h-[94vh]">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/85 backdrop-blur-sm">
+      <div className="w-full max-w-4xl bg-slate-900 border-t sm:border border-slate-800 rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-2xl flex flex-col max-h-[95dvh] sm:max-h-[94vh]">
         {/* Header */}
-        <div className="px-4 sm:px-6 py-4 border-b border-slate-800 flex items-center justify-between gap-3 bg-slate-950/60">
+        <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-800 flex items-center justify-between gap-2.5 bg-slate-950/60 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="p-2 bg-indigo-500/15 border border-indigo-500/30 rounded-xl text-indigo-400 shrink-0">
               <Gift className="w-4 h-4" />
             </div>
             <div className="min-w-0">
               <h3 className="font-bold text-white text-sm sm:text-base truncate">
-                Registrar Cuentas Streaming (Múltiples o por JSON)
+                Registrar Cuentas Streaming
               </h3>
-              <p className="text-[11px] text-slate-400 truncate">
+              <p className="text-[11px] text-slate-400 truncate hidden sm:block">
                 Agrega varias cuentas, elige cómo repartir los wallpapers y verifica exactamente cuál queda con cuál
               </p>
             </div>
@@ -896,7 +896,7 @@ export const AccountBatchModal: React.FC<AccountBatchModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800 transition shrink-0 cursor-pointer"
+            className="text-slate-400 hover:text-white min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl hover:bg-slate-800 transition shrink-0 cursor-pointer"
             aria-label="Cerrar modal"
           >
             <X className="w-5 h-5" />
@@ -904,7 +904,7 @@ export const AccountBatchModal: React.FC<AccountBatchModalProps> = ({
         </div>
 
         {/* Mode Switcher */}
-        <div className="px-4 sm:px-6 pt-3 pb-2 bg-slate-950/30 border-b border-slate-800/80">
+        <div className="px-3.5 sm:px-6 pt-2.5 pb-2 bg-slate-950/30 border-b border-slate-800/80 shrink-0">
           <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-950 border border-slate-800 rounded-xl">
             <button
               type="button"
@@ -912,14 +912,15 @@ export const AccountBatchModal: React.FC<AccountBatchModalProps> = ({
                 setMode('manual');
                 setSubmitError('');
               }}
-              className={`py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap ${
+              className={`py-2.5 sm:py-2 px-2 sm:px-3 min-h-[42px] sm:min-h-0 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 sm:gap-2 transition cursor-pointer ${
                 mode === 'manual'
                   ? 'bg-indigo-600 text-white shadow-sm'
                   : 'text-slate-400 hover:text-white'
               }`}
             >
               <Layers className="w-3.5 h-3.5 shrink-0" />
-              <span>Registro Manual ({manualRows.length})</span>
+              <span className="sm:hidden truncate">Manual ({manualRows.length})</span>
+              <span className="hidden sm:inline whitespace-nowrap">Registro Manual ({manualRows.length})</span>
             </button>
 
             <button
@@ -928,21 +929,25 @@ export const AccountBatchModal: React.FC<AccountBatchModalProps> = ({
                 setMode('json');
                 setSubmitError('');
               }}
-              className={`py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap ${
+              className={`py-2.5 sm:py-2 px-2 sm:px-3 min-h-[42px] sm:min-h-0 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 sm:gap-2 transition cursor-pointer ${
                 mode === 'json'
                   ? 'bg-indigo-600 text-white shadow-sm'
                   : 'text-slate-400 hover:text-white'
               }`}
             >
               <FileJson className="w-3.5 h-3.5 shrink-0" />
-              <span>
+              <span className="sm:hidden truncate">
+                JSON{jsonProcessedRows.length > 0 ? ` (${jsonProcessedRows.length})` : ''}
+              </span>
+              <span className="hidden sm:inline whitespace-nowrap">
                 Importar por JSON{jsonProcessedRows.length > 0 ? ` (${jsonProcessedRows.length} listas)` : ''}
               </span>
             </button>
           </div>
         </div>
 
-        <form onSubmit={handleSubmitBatch} className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
+        <form onSubmit={handleSubmitBatch} className="flex-1 min-h-0 flex flex-col">
+          <div className="flex-1 overflow-y-auto overflow-x-hidden p-3.5 sm:p-6 space-y-4 sm:space-y-5">
           {/* Global Settings Row */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="sm:col-span-2">
@@ -953,7 +958,7 @@ export const AccountBatchModal: React.FC<AccountBatchModalProps> = ({
                 value={globalCategoryId}
                 onChange={e => setGlobalCategoryId(e.target.value ? Number(e.target.value) : '')}
                 required
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-indigo-500"
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 sm:py-2 text-sm sm:text-xs text-white outline-none focus:border-indigo-500"
               >
                 <option value="">-- Seleccionar Servicio (Netflix, Disney+, Spotify...) --</option>
                 {categories.map(c => (
@@ -971,7 +976,7 @@ export const AccountBatchModal: React.FC<AccountBatchModalProps> = ({
               <select
                 value={globalEstado}
                 onChange={e => setGlobalEstado(e.target.value as any)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-indigo-500"
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 sm:py-2 text-sm sm:text-xs text-white outline-none focus:border-indigo-500"
               >
                 <option value="DISPONIBLE">DISPONIBLE (Activas)</option>
                 <option value="AGOTADA">AGOTADA</option>
@@ -985,21 +990,21 @@ export const AccountBatchModal: React.FC<AccountBatchModalProps> = ({
           {/* ================================================================== */}
           {mode === 'manual' && (
             <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                 <div>
                   <h4 className="text-xs font-bold text-white">
                     Cuentas a registrar ({manualRows.length})
                   </h4>
-                  <p className="text-[11px] text-slate-400">
-                    En cada fila verás exactamente con qué wallpaper quedará asociada y podrás cambiarlo individualmente cuando quieras.
+                  <p className="text-[11px] text-slate-400 leading-snug">
+                    En cada fila verás exactamente con qué wallpaper quedará asociada y podrás cambiarlo individualmente.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={addManualRow}
-                  className="px-3 py-1.5 bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-200 border border-indigo-500/30 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                  className="w-full sm:w-auto px-3 py-2.5 sm:py-1.5 min-h-[42px] sm:min-h-0 bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-200 border border-indigo-500/30 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap"
                 >
-                  <Plus className="w-3.5 h-3.5" />
+                  <Plus className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                   <span>Agregar otra cuenta</span>
                 </button>
               </div>
@@ -1008,7 +1013,7 @@ export const AccountBatchModal: React.FC<AccountBatchModalProps> = ({
                 {manualRows.map((row, index) => (
                   <div
                     key={row.localId}
-                    className="p-3.5 bg-slate-950/80 border border-slate-800 rounded-2xl space-y-3"
+                    className="p-3 sm:p-3.5 bg-slate-950/80 border border-slate-800 rounded-2xl space-y-3"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800/80">
                       <span className="text-xs font-bold text-indigo-300 font-mono tabular-nums">
@@ -1023,7 +1028,7 @@ export const AccountBatchModal: React.FC<AccountBatchModalProps> = ({
                                 categoria_cuenta_id: e.target.value ? Number(e.target.value) : ''
                               })
                             }
-                            className="bg-slate-900 border border-slate-800 rounded-lg px-2 py-1 text-[11px] text-slate-300 outline-none focus:border-indigo-500"
+                            className="bg-slate-900 border border-slate-800 rounded-lg px-2 py-1.5 sm:py-1 text-xs sm:text-[11px] text-slate-300 outline-none focus:border-indigo-500 max-w-[140px] sm:max-w-none"
                             title="Servicio para esta cuenta"
                           >
                             {categories.map(c => (
@@ -1036,19 +1041,19 @@ export const AccountBatchModal: React.FC<AccountBatchModalProps> = ({
                         <button
                           type="button"
                           onClick={() => duplicateManualRow(row)}
-                          className="p-1.5 text-slate-400 hover:text-indigo-300 hover:bg-slate-800 rounded-lg transition cursor-pointer"
+                          className="min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 p-1.5 flex items-center justify-center text-slate-400 hover:text-indigo-300 hover:bg-slate-800 rounded-lg transition cursor-pointer"
                           title="Duplicar fila"
                         >
-                          <Copy className="w-3.5 h-3.5" />
+                          <Copy className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                         </button>
                         {manualRows.length > 1 && (
                           <button
                             type="button"
                             onClick={() => removeManualRow(row.localId)}
-                            className="p-1.5 text-slate-400 hover:text-rose-400 hover:bg-rose-950/30 rounded-lg transition cursor-pointer"
+                            className="min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 p-1.5 flex items-center justify-center text-slate-400 hover:text-rose-400 hover:bg-rose-950/30 rounded-lg transition cursor-pointer"
                             title="Quitar cuenta"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                           </button>
                         )}
                       </div>
@@ -1065,7 +1070,7 @@ export const AccountBatchModal: React.FC<AccountBatchModalProps> = ({
                           placeholder="cuenta@servicio.com"
                           value={row.correo}
                           onChange={e => updateManualRow(row.localId, { correo: e.target.value })}
-                          className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white font-mono outline-none focus:border-indigo-500"
+                          className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2.5 sm:py-2 text-sm sm:text-xs text-white font-mono outline-none focus:border-indigo-500"
                         />
                       </div>
 
@@ -1079,7 +1084,7 @@ export const AccountBatchModal: React.FC<AccountBatchModalProps> = ({
                           placeholder="Password2026!"
                           value={row.password}
                           onChange={e => updateManualRow(row.localId, { password: e.target.value })}
-                          className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white font-mono outline-none focus:border-indigo-500"
+                          className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2.5 sm:py-2 text-sm sm:text-xs text-white font-mono outline-none focus:border-indigo-500"
                         />
                       </div>
 
@@ -1092,7 +1097,7 @@ export const AccountBatchModal: React.FC<AccountBatchModalProps> = ({
                           placeholder="Ej. 1234"
                           value={row.pin}
                           onChange={e => updateManualRow(row.localId, { pin: e.target.value })}
-                          className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white font-mono outline-none focus:border-indigo-500"
+                          className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2.5 sm:py-2 text-sm sm:text-xs text-white font-mono outline-none focus:border-indigo-500"
                         />
                       </div>
 
@@ -1101,7 +1106,7 @@ export const AccountBatchModal: React.FC<AccountBatchModalProps> = ({
                           <span>Límite entregas</span>
                           <span className="text-[10px] text-indigo-300 font-mono tabular-nums">{row.limite_entregas} cupo(s)</span>
                         </label>
-                        <div className="flex items-center gap-1">
+                        <div className="flex flex-wrap items-center gap-1.5 sm:gap-1">
                           <input
                             type="number"
                             min={1}
@@ -1112,14 +1117,14 @@ export const AccountBatchModal: React.FC<AccountBatchModalProps> = ({
                                 limite_entregas: Math.max(1, parseInt(e.target.value || '1', 10))
                               })
                             }
-                            className="w-16 bg-slate-900 border border-slate-800 rounded-xl px-2 py-2 text-xs text-white font-mono outline-none focus:border-indigo-500 tabular-nums"
+                            className="w-20 sm:w-16 bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-2 sm:px-2 text-sm sm:text-xs text-white font-mono outline-none focus:border-indigo-500 tabular-nums"
                           />
                           {[1, 3, 5, 10].map(n => (
                             <button
                               key={n}
                               type="button"
                               onClick={() => updateManualRow(row.localId, { limite_entregas: n })}
-                              className={`px-1.5 py-1.5 rounded-lg text-[10px] font-semibold transition cursor-pointer ${
+                              className={`min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 px-2.5 sm:px-1.5 py-1.5 rounded-lg text-xs sm:text-[10px] font-semibold transition cursor-pointer ${
                                 row.limite_entregas === n
                                   ? 'bg-indigo-600 text-white'
                                   : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
@@ -1141,7 +1146,7 @@ export const AccountBatchModal: React.FC<AccountBatchModalProps> = ({
                         placeholder="Ej. Perfil #2, no cambiar clave..."
                         value={row.notas}
                         onChange={e => updateManualRow(row.localId, { notas: e.target.value })}
-                        className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-indigo-500"
+                        className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2.5 sm:py-2 text-sm sm:text-xs text-white outline-none focus:border-indigo-500"
                       />
                     </div>
 
@@ -1174,16 +1179,16 @@ export const AccountBatchModal: React.FC<AccountBatchModalProps> = ({
                     </p>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 w-full sm:w-auto">
                     <button
                       type="button"
                       onClick={() => {
                         setJsonInput(SAMPLE_JSON_TEMPLATE);
                         setJsonHasProcessed(false);
                       }}
-                      className="px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 rounded-lg text-[11px] font-semibold transition cursor-pointer whitespace-nowrap"
+                      className="px-2.5 py-2 sm:py-1.5 min-h-[40px] sm:min-h-0 bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 rounded-lg text-[11px] font-semibold transition cursor-pointer text-center"
                     >
-                      Cargar plantilla (4 cuentas)
+                      Plantilla (4)
                     </button>
                     <input
                       ref={fileInputRef}
@@ -1195,9 +1200,9 @@ export const AccountBatchModal: React.FC<AccountBatchModalProps> = ({
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                      className="px-2.5 py-2 sm:py-1.5 min-h-[40px] sm:min-h-0 bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
                     >
-                      <Upload className="w-3.5 h-3.5" />
+                      <Upload className="w-3.5 h-3.5 shrink-0" />
                       <span>Cargar .json</span>
                     </button>
                   </div>
@@ -1214,16 +1219,16 @@ export const AccountBatchModal: React.FC<AccountBatchModalProps> = ({
                   className="w-full bg-slate-900 border border-slate-800 rounded-xl p-3 text-xs text-emerald-300 font-mono placeholder-slate-600 outline-none focus:border-indigo-500 resize-y"
                 />
 
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] text-slate-400">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <span className="text-[11px] text-slate-400 leading-snug">
                     Presiona <strong className="text-white">Procesar JSON</strong> para revisar cada cuenta y elegir qué wallpaper queda con cuál.
                   </span>
                   <button
                     type="button"
                     onClick={() => processJsonText(jsonInput)}
-                    className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-sm transition cursor-pointer whitespace-nowrap"
+                    className="w-full sm:w-auto px-4 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm transition cursor-pointer whitespace-nowrap"
                   >
-                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <CheckCircle2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                     <span>Procesar JSON</span>
                   </button>
                 </div>
@@ -1231,7 +1236,7 @@ export const AccountBatchModal: React.FC<AccountBatchModalProps> = ({
                 {jsonParseErrors.length > 0 && (
                   <div className="p-3 bg-rose-950/50 border border-rose-500/40 rounded-xl text-xs text-rose-200 space-y-1">
                     <div className="font-semibold flex items-center gap-1.5 text-rose-100">
-                      <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />
+                      <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
                       <span>Observaciones al procesar ({jsonParseErrors.length}):</span>
                     </div>
                     <ul className="list-disc pl-5 space-y-0.5 text-[11px]">
@@ -1245,10 +1250,10 @@ export const AccountBatchModal: React.FC<AccountBatchModalProps> = ({
 
               {/* Processed Accounts List with Explicit Per-Row Wallpaper Mapping */}
               {jsonProcessedRows.length > 0 && (
-                <div className="p-3.5 bg-slate-950/70 border border-emerald-500/30 rounded-2xl space-y-3">
+                <div className="p-3 sm:p-3.5 bg-slate-950/70 border border-emerald-500/30 rounded-2xl space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-xs font-bold text-emerald-300">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                    <div className="flex items-start sm:items-center gap-2 text-xs font-bold text-emerald-300">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5 sm:mt-0" />
                       <span>
                         2. Cuentas procesadas ({jsonProcessedRows.length}) — asigna o cambia el wallpaper de cada una
                       </span>
@@ -1257,38 +1262,43 @@ export const AccountBatchModal: React.FC<AccountBatchModalProps> = ({
                       <button
                         type="button"
                         onClick={resetAllCustomOverrides}
-                        className="text-[11px] text-indigo-300 hover:text-white underline cursor-pointer"
+                        className="text-[11px] text-indigo-300 hover:text-white underline cursor-pointer py-1"
                       >
                         Restablecer reparto automático
                       </button>
                     )}
                   </div>
 
-                  <div className="max-h-80 overflow-y-auto space-y-2.5 pr-1">
+                  <div className="max-h-96 sm:max-h-80 overflow-y-auto space-y-2.5 pr-0.5">
                     {jsonProcessedRows.map((row, idx) => (
                       <div
                         key={row.localId}
                         className="p-3 bg-slate-900 border border-slate-800 rounded-xl space-y-2"
                       >
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                          <div className="flex items-center gap-2 min-w-0 flex-1">
-                            <span className="font-mono text-[11px] font-bold text-indigo-300 shrink-0 tabular-nums">
-                              #{idx + 1}
-                            </span>
-                            <span className="font-mono font-semibold text-white truncate">{row.correo}</span>
-                            <span className="text-slate-600">·</span>
-                            <span className="font-mono text-slate-300 truncate">{row.password}</span>
-                            {row.pin && (
-                              <>
-                                <span className="text-slate-600">·</span>
-                                <span className="font-mono text-sky-300 text-[11px] shrink-0">PIN {row.pin}</span>
-                              </>
-                            )}
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                          <div className="min-w-0 flex-1 space-y-1 sm:space-y-0 sm:flex sm:items-center sm:gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="font-mono text-[11px] font-bold text-indigo-300 shrink-0 tabular-nums">
+                                #{idx + 1}
+                              </span>
+                              <span className="font-mono font-semibold text-white truncate">{row.correo}</span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-6 sm:pl-0 text-[11px] sm:text-xs">
+                              <span className="text-slate-600 hidden sm:inline">·</span>
+                              <span className="font-mono text-slate-300 break-all sm:truncate">{row.password}</span>
+                              {row.pin && (
+                                <>
+                                  <span className="text-slate-600">·</span>
+                                  <span className="font-mono text-sky-300 text-[11px] shrink-0">PIN {row.pin}</span>
+                                </>
+                              )}
+                            </div>
                           </div>
 
-                          <div className="flex items-center gap-2 shrink-0">
-                            <div className="flex items-center gap-1 text-[11px] text-slate-400">
-                              <Users className="w-3 h-3" />
+                          <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0 pl-6 sm:pl-0">
+                            <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                              <Users className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
+                              <span className="sm:hidden">Cupos:</span>
                               <input
                                 type="number"
                                 min={1}
@@ -1299,7 +1309,7 @@ export const AccountBatchModal: React.FC<AccountBatchModalProps> = ({
                                     limite_entregas: Math.max(1, parseInt(e.target.value || '1', 10))
                                   })
                                 }
-                                className="w-14 bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-0.5 text-[11px] text-white font-mono text-center tabular-nums"
+                                className="w-16 sm:w-14 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 sm:px-1.5 sm:py-0.5 text-xs sm:text-[11px] text-white font-mono text-center tabular-nums"
                                 title="Límite de entregas"
                               />
                             </div>
@@ -1307,16 +1317,16 @@ export const AccountBatchModal: React.FC<AccountBatchModalProps> = ({
                             <button
                               type="button"
                               onClick={() => removeJsonRow(row.localId)}
-                              className="p-1 text-slate-400 hover:text-rose-400 rounded-lg transition cursor-pointer"
+                              className="min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 p-1.5 sm:p-1 flex items-center justify-center text-slate-400 hover:text-rose-400 hover:bg-rose-950/30 rounded-lg transition cursor-pointer"
                               title="Eliminar de este lote"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                             </button>
                           </div>
                         </div>
 
                         {row.notas && (
-                          <p className="text-[11px] text-slate-400 truncate">
+                          <p className="text-[11px] text-slate-400 line-clamp-2 sm:truncate">
                             Nota: {row.notas}
                           </p>
                         )}
@@ -1333,14 +1343,14 @@ export const AccountBatchModal: React.FC<AccountBatchModalProps> = ({
           {/* ================================================================== */}
           {/* STEP 3: DISTRIBUTION STRATEGY + WALLPAPER PICKER */}
           {/* ================================================================== */}
-          <div className="p-4 bg-slate-950/60 border border-slate-800 rounded-2xl space-y-3.5">
+          <div className="p-3 sm:p-4 bg-slate-950/60 border border-slate-800 rounded-2xl space-y-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h4 className="text-xs font-bold text-white flex items-center gap-1.5">
-                  <Shuffle className="w-3.5 h-3.5 text-indigo-400" />
+                  <Shuffle className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
                   <span>¿Cómo repartir los wallpapers entre las {activeRows.length || 0} cuenta(s)?</span>
                 </h4>
-                <p className="text-[11px] text-slate-400 mt-0.5">
+                <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">
                   Elige una regla de reparto rápido (ej. si tienes 4 cuentas y 2 wallpapers) y luego ajusta cualquier cuenta arriba si lo necesitas.
                 </p>
               </div>
@@ -1350,7 +1360,7 @@ export const AccountBatchModal: React.FC<AccountBatchModalProps> = ({
               <button
                 type="button"
                 onClick={() => setAssignmentStrategy('round_robin')}
-                className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                className={`p-3 sm:p-2.5 min-h-[56px] rounded-xl border text-left transition cursor-pointer ${
                   assignmentStrategy === 'round_robin'
                     ? 'bg-indigo-600/20 border-indigo-500 text-white'
                     : 'bg-slate-900/70 border-slate-800 text-slate-300 hover:border-slate-700'
@@ -1365,7 +1375,7 @@ export const AccountBatchModal: React.FC<AccountBatchModalProps> = ({
               <button
                 type="button"
                 onClick={() => setAssignmentStrategy('one_to_one')}
-                className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                className={`p-3 sm:p-2.5 min-h-[56px] rounded-xl border text-left transition cursor-pointer ${
                   assignmentStrategy === 'one_to_one'
                     ? 'bg-indigo-600/20 border-indigo-500 text-white'
                     : 'bg-slate-900/70 border-slate-800 text-slate-300 hover:border-slate-700'
@@ -1380,7 +1390,7 @@ export const AccountBatchModal: React.FC<AccountBatchModalProps> = ({
               <button
                 type="button"
                 onClick={() => setAssignmentStrategy('share')}
-                className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                className={`p-3 sm:p-2.5 min-h-[56px] rounded-xl border text-left transition cursor-pointer ${
                   assignmentStrategy === 'share'
                     ? 'bg-indigo-600/20 border-indigo-500 text-white'
                     : 'bg-slate-900/70 border-slate-800 text-slate-300 hover:border-slate-700'
@@ -1395,7 +1405,7 @@ export const AccountBatchModal: React.FC<AccountBatchModalProps> = ({
               <button
                 type="button"
                 onClick={() => setAssignmentStrategy('manual')}
-                className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                className={`p-3 sm:p-2.5 min-h-[56px] rounded-xl border text-left transition cursor-pointer ${
                   assignmentStrategy === 'manual'
                     ? 'bg-indigo-600/20 border-indigo-500 text-white'
                     : 'bg-slate-900/70 border-slate-800 text-slate-300 hover:border-slate-700'
@@ -1470,11 +1480,11 @@ export const AccountBatchModal: React.FC<AccountBatchModalProps> = ({
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-1.5 sm:w-7/12 sm:justify-end">
+                      <div className="flex flex-wrap items-center gap-1.5 sm:w-7/12 sm:justify-end min-w-0">
                         {group.accounts.map(acc => (
                           <span
                             key={`${group.wid}_${acc.idx}`}
-                            className="px-2 py-0.5 bg-slate-950 border border-slate-800 rounded-lg text-[11px] font-mono text-slate-200 truncate max-w-[220px]"
+                            className="px-2 py-0.5 bg-slate-950 border border-slate-800 rounded-lg text-[11px] font-mono text-slate-200 truncate max-w-full sm:max-w-[220px]"
                           >
                             <span className="text-indigo-400 font-bold">#{acc.idx}</span> {acc.correo}
                           </span>
@@ -1494,11 +1504,11 @@ export const AccountBatchModal: React.FC<AccountBatchModalProps> = ({
                         {assignmentSummary.unassigned.length} cuenta(s) disponibles para cualquier fondo Premium (o asígnales uno arriba)
                       </div>
                     </div>
-                    <div className="flex flex-wrap items-center gap-1.5 sm:w-7/12 sm:justify-end">
+                    <div className="flex flex-wrap items-center gap-1.5 sm:w-7/12 sm:justify-end min-w-0">
                       {assignmentSummary.unassigned.map(acc => (
                         <span
                           key={`un_${acc.idx}`}
-                          className="px-2 py-0.5 bg-slate-950 border border-amber-500/30 rounded-lg text-[11px] font-mono text-amber-200 truncate max-w-[220px]"
+                          className="px-2 py-0.5 bg-slate-950 border border-amber-500/30 rounded-lg text-[11px] font-mono text-amber-200 truncate max-w-full sm:max-w-[220px]"
                         >
                           <span className="text-amber-400 font-bold">#{acc.idx}</span> {acc.correo}
                         </span>
@@ -1516,11 +1526,11 @@ export const AccountBatchModal: React.FC<AccountBatchModalProps> = ({
               type="checkbox"
               checked={syncTelegram}
               onChange={e => setSyncTelegram(e.target.checked)}
-              className="mt-0.5 rounded border-slate-700 text-indigo-600 focus:ring-0"
+              className="mt-0.5 w-4 h-4 rounded border-slate-700 text-indigo-600 focus:ring-0 shrink-0"
             />
-            <div className="text-xs">
+            <div className="text-xs min-w-0">
               <span className="font-semibold text-white flex items-center gap-1.5">
-                <Send className="w-3.5 h-3.5 text-indigo-400" />
+                <Send className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
                 <span>Publicar también en el Supergrupo de Telegram (si está configurado)</span>
               </span>
               <span className="text-[11px] text-slate-300 block mt-0.5 leading-relaxed">
@@ -1532,17 +1542,18 @@ export const AccountBatchModal: React.FC<AccountBatchModalProps> = ({
           {submitError && (
             <div className="p-3 bg-rose-950/50 border border-rose-500/40 rounded-xl text-xs text-rose-200 flex items-start gap-2">
               <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-              <div className="leading-relaxed">
+              <div className="leading-relaxed min-w-0">
                 <strong className="block text-rose-100 font-semibold mb-0.5">Error al procesar el lote:</strong>
-                <span>{submitError}</span>
+                <span className="break-words">{submitError}</span>
               </div>
             </div>
           )}
+          </div>
 
-          {/* Footer Actions */}
-          <div className="pt-2 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[11px] text-slate-400 tabular-nums">
-              Listas para guardar:{' '}
+          {/* Pinned Footer Actions */}
+          <div className="px-3.5 sm:px-6 py-3 sm:py-4 border-t border-slate-800 bg-slate-950/95 backdrop-blur-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shrink-0 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pb-4">
+            <span className="text-[11px] text-slate-400 tabular-nums text-center sm:text-left">
+              Listas:{' '}
               <strong className="text-white font-mono">{validCount}</strong> cuenta(s) ·{' '}
               <strong className="text-indigo-300 font-mono">
                 {assignmentSummary.wallpaperGroups.length === 0
@@ -1551,22 +1562,22 @@ export const AccountBatchModal: React.FC<AccountBatchModalProps> = ({
               </strong>
             </span>
 
-            <div className="flex items-center gap-2">
+            <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full sm:w-auto">
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-medium cursor-pointer"
+                className="px-4 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-medium cursor-pointer flex items-center justify-center"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
                 disabled={saving || (mode === 'json' && jsonProcessedRows.length === 0)}
-                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-xl text-xs flex items-center gap-2 shadow-sm shadow-indigo-600/20 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                className="px-4 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-xl text-xs flex items-center justify-center gap-1.5 sm:gap-2 shadow-sm shadow-indigo-600/20 cursor-pointer disabled:opacity-50 whitespace-nowrap"
               >
-                {saving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-                <span>
-                  {saving ? 'Guardando lote...' : `Guardar y Asociar (${validCount})`}
+                {saving ? <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" /> : <Check className="w-3.5 h-3.5 shrink-0" />}
+                <span className="truncate">
+                  {saving ? 'Guardando...' : `Guardar (${validCount})`}
                 </span>
               </button>
             </div>
