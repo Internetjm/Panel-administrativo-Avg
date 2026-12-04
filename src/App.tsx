@@ -2,13 +2,11 @@ import React, { useState, useEffect, useRef } from 'react';
 import { AvgLogo } from './components/AvgLogo';
 import { AccountsTab } from './components/AccountsTab';
 import { AvgFilesTab } from './components/AvgFilesTab';
-import { MessagesTab } from './components/MessagesTab';
 import {
   LayoutDashboard,
   Image as ImageIcon,
   FolderTree,
   Users,
-  MessageSquare,
   BarChart3,
   Send,
   Settings,
@@ -167,7 +165,7 @@ export default function App() {
   const [loginError, setLoginError] = useState('');
 
   // Active navigation tab
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'wallpapers' | 'categories' | 'accounts' | 'files' | 'messages' | 'users' | 'stats' | 'telegram' | 'config' | 'profile' | 'simulator'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'wallpapers' | 'categories' | 'accounts' | 'files' | 'users' | 'stats' | 'telegram' | 'config' | 'profile' | 'simulator'>('dashboard');
 
   // Main datasets
   const [stats, setStats] = useState<StatsData | null>(null);
@@ -1987,27 +1985,6 @@ export default function App() {
               </button>
 
               <button
-                onClick={() => { setActiveTab('messages'); setMobileMenuOpen(false); }}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition cursor-pointer ${
-                  activeTab === 'messages'
-                    ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/20'
-                    : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
-                }`}
-              >
-                <MessageSquare className="w-4 h-4 text-emerald-400" />
-                <div className="flex-1 text-left flex items-center justify-between">
-                  <span>Soporte & Reportes</span>
-                  <span className={`text-[10px] px-1.5 py-0.5 rounded-md font-bold ${
-                    activeTab === 'messages'
-                      ? 'bg-emerald-500/30 text-white border border-emerald-400/30'
-                      : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                  }`}>
-                    💬 Soporte
-                  </span>
-                </div>
-              </button>
-
-              <button
                 onClick={() => { setActiveTab('users'); setMobileMenuOpen(false); }}
                 className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition ${
                   activeTab === 'users' ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/20' : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
@@ -2175,27 +2152,6 @@ export default function App() {
                   : 'bg-slate-800 text-slate-300'
               }`}>
                 .avg
-              </span>
-            </div>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('messages')}
-            className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition cursor-pointer ${
-              activeTab === 'messages'
-                ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/20'
-                : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
-            }`}
-          >
-            <MessageSquare className="w-4 h-4 text-emerald-400" />
-            <div className="flex-1 text-left flex items-center justify-between">
-              <span>Soporte & Reportes</span>
-              <span className={`text-[10px] px-1.5 py-0.5 rounded-md font-bold ${
-                activeTab === 'messages'
-                  ? 'bg-emerald-500/30 text-white border border-emerald-400/30'
-                  : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-              }`}>
-                💬 Soporte
               </span>
             </div>
           </button>
@@ -2999,11 +2955,6 @@ export default function App() {
               token={token}
               onNavigateToConfig={() => setActiveTab('config')}
             />
-          )}
-
-          {/* TAB: MENSAJES Y CONVERSACIONES (WHATSAPP / MESSENGER STYLE) */}
-          {activeTab === 'messages' && (
-            <MessagesTab token={token} />
           )}
 
           {/* TAB 4: USUARIOS & CONTROL DE ACCESO (RBAC) */}
