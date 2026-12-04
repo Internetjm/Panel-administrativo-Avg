@@ -197,6 +197,7 @@ publicVpnRouter.post('/generate', publicVpnApiRateLimiter, requirePanelApiKey, a
     return res.json({
       ok: true,
       text: result.text,
+      avg: result.avg,
       title: result.title,
       name: result.name,
       country: result.country,

@@ -1063,6 +1063,7 @@ adminAvgVpnRouter.post('/test-generate', async (req: AuthenticatedRequest, res: 
     return res.json({
       ok: true,
       text: result.text,
+      avg: result.avg,
       title: result.title,
       name: result.name,
       country: result.country,

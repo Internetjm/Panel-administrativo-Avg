@@ -188,6 +188,7 @@ export async function fetchVpsRenderSingle(
     filename: string;
     link: string;
     avg?: string;
+    avg_base64?: string;
     warnings?: string[];
   }>;
   skipped?: Array<{ index: number; name: string; reason: string }>;
@@ -226,6 +227,7 @@ export async function fetchVpsRenderBatch(
     filename: string;
     link: string;
     avg?: string;
+    avg_base64?: string;
     warnings?: string[];
   }>;
   skipped?: Array<{ index: number; name: string; reason: string }>;
@@ -363,6 +365,7 @@ export function recordGenerationHistory(entry: {
 export interface GeneratedProfileItem {
   ok: true;
   text: string;
+  avg: string;
   title: string;
   id: string;
   name: string;
@@ -377,6 +380,41 @@ export interface GeneratedProfileItem {
   };
   filename: string;
   warnings: string[];
+}
+
+/**
+ * Resolves the raw .avg file content returned by jm_api.py (/api/v1/render).
+ * Prefers cfg.avg directly, falls back to cfg.avg_base64, and finally tries decoding
+ * an avgvpn://<base64> link when its payload decodes cleanly to XML/text.
+ */
+function extractAvgContent(cfg: { avg?: string; avg_base64?: string; link?: string }): string {
+  if (typeof cfg.avg === 'string' && cfg.avg.trim()) {
+    return cfg.avg;
+  }
+  if (typeof cfg.avg_base64 === 'string' && cfg.avg_base64.trim()) {
+    try {
+      const decoded = Buffer.from(cfg.avg_base64.trim(), 'base64').toString('utf8');
+      if (decoded.trim()) return decoded;
+    } catch {
+      // ignore invalid base64
+    }
+  }
+  if (typeof cfg.link === 'string' && cfg.link.trim()) {
+    const raw = cfg.link.trim().replace(/^avgvpn:\/\//i, '').trim();
+    if (raw && /^[A-Za-z0-9+/=_-]+$/.test(raw)) {
+      try {
+        const normalized = raw.replace(/-/g, '+').replace(/_/g, '/');
+        const padded = normalized + '='.repeat((4 - (normalized.length % 4)) % 4);
+        const decoded = Buffer.from(padded, 'base64').toString('utf8');
+        if (decoded.trim().startsWith('<') && !decoded.includes('\uFFFD')) {
+          return decoded;
+        }
+      } catch {
+        // ignore if avgvpn:// payload is not plain UTF-8 XML
+      }
+    }
+  }
+  return '';
 }
 
 /**
@@ -440,6 +478,7 @@ export async function generateForSingleProfile(
       return {
         ok: true,
         text: cfg.link || '',
+        avg: extractAvgContent(cfg),
         title: buildPublicProfileTitle(profile),
         id: profile.id,
         name: profile.name,
@@ -604,6 +643,7 @@ export async function generateForManyProfiles(
           items.push({
             ok: true,
             text: cfg.link || '',
+            avg: extractAvgContent(cfg),
             title: buildPublicProfileTitle(profile),
             id: profile.id,
             name: profile.name,
@@ -671,6 +711,7 @@ export async function generateForManyProfiles(
               items.push({
                 ok: true,
                 text: cfg.link || '',
+                avg: extractAvgContent(cfg),
                 title: buildPublicProfileTitle(entry.profile),
                 id: entry.profile.id,
                 name: entry.profile.name,
