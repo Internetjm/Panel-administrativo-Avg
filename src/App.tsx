@@ -98,6 +98,7 @@ interface Wallpaper {
   descargas: number;
   favoritos: number;
   cuenta_id?: number;
+  cuenta_categoria_id?: number;
   cuenta_correo?: string;
   cuenta_password?: string;
   cuenta_pin?: string;
@@ -228,6 +229,18 @@ export default function App() {
     wallpaper_id?: number | null;
   }>>([]);
   const [isUpdatingWallpaper, setIsUpdatingWallpaper] = useState(false);
+
+  // Account / Gift Association inside Edit Wallpaper modal
+  const [editWallAccountAction, setEditWallAccountAction] = useState<'keep' | 'none' | 'existing' | 'new'>('none');
+  const [editWallAccountCatId, setEditWallAccountCatId] = useState<number | ''>('');
+  const [editWallAccountExistingId, setEditWallAccountExistingId] = useState<number | ''>('');
+  const [editWallAvailableAccounts, setEditWallAvailableAccounts] = useState<any[]>([]);
+  const [loadingEditWallAccounts, setLoadingEditWallAccounts] = useState(false);
+  const [editWallAccountEmail, setEditWallAccountEmail] = useState('');
+  const [editWallAccountPassword, setEditWallAccountPassword] = useState('');
+  const [editWallAccountPin, setEditWallAccountPin] = useState('');
+  const [editWallAccountNotas, setEditWallAccountNotas] = useState('');
+  const [editWallAccountLimite, setEditWallAccountLimite] = useState<number>(1);
 
   // Account / Gift Association in Upload
   const [wallAccountEmail, setWallAccountEmail] = useState('');
@@ -830,6 +843,38 @@ export default function App() {
     }
   };
 
+  const loadEditAvailableAccountsForCat = async (catId: number, currentLinkedId?: number | null) => {
+    if (!catId) {
+      setEditWallAvailableAccounts([]);
+      setEditWallAccountExistingId('');
+      return;
+    }
+    setLoadingEditWallAccounts(true);
+    try {
+      const res = await authFetch(`/api/admin/accounts/available-by-category/${catId}`);
+      const data = await res.json();
+      if (data.codigo === 0 && Array.isArray(data.data)) {
+        setEditWallAvailableAccounts(data.data);
+        if (data.data.length > 0) {
+          const preferred = currentLinkedId && data.data.some((a: any) => Number(a.id) === Number(currentLinkedId))
+            ? Number(currentLinkedId)
+            : data.data[0].id;
+          setEditWallAccountExistingId(preferred);
+        } else {
+          setEditWallAccountExistingId('');
+        }
+      } else {
+        setEditWallAvailableAccounts([]);
+        setEditWallAccountExistingId('');
+      }
+    } catch (_) {
+      setEditWallAvailableAccounts([]);
+      setEditWallAccountExistingId('');
+    } finally {
+      setLoadingEditWallAccounts(false);
+    }
+  };
+
   // Handle files selected for upload
   const handleFileSelection = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!e.target.files || e.target.files.length === 0) return;
@@ -959,30 +1004,6 @@ export default function App() {
       formData.append('resolucion', wallResolucion);
       formData.append('orientacion', wallOrientation);
 
-      // Account / Gift fields
-      if (wallPremium) {
-        if (wallAccountMode === 'existing') {
-          if (!wallAccountExistingId) {
-            showToast('Selecciona una cuenta registrada disponible con cupo libre.', 'error');
-            setIsUploading(false);
-            return;
-          }
-          formData.append('cuenta_id', String(wallAccountExistingId));
-        } else {
-          if (!wallAccountEmail.trim() || !wallAccountPassword.trim()) {
-            showToast('Para crear una cuenta de premio nueva, ingresa el correo y la contraseña.', 'error');
-            setIsUploading(false);
-            return;
-          }
-          formData.append('cuenta_correo', wallAccountEmail.trim());
-          formData.append('cuenta_password', wallAccountPassword.trim());
-          formData.append('cuenta_pin', wallAccountPin.trim());
-          formData.append('cuenta_notas', wallAccountNotas.trim());
-          formData.append('cuenta_limite_entregas', String(Math.max(1, wallAccountLimiteEntregas || 1)));
-          if (wallAccountCatId) formData.append('cuenta_categoria_id', String(wallAccountCatId));
-        }
-      }
-
       const res = await authFetch('/api/admin/wallpapers', {
         method: 'POST',
         body: formData
@@ -1038,6 +1059,16 @@ export default function App() {
     setEditWallPremium(!!wall.es_premium);
     setEditWallActivo(wall.activo !== undefined ? !!wall.activo : true);
     setEditWallProfileId(wall.profile_id || wall.avg_profile_id || '');
+
+    // Initialize streaming account state for edit
+    setEditWallAccountAction(wall.cuenta_id ? 'keep' : 'none');
+    setEditWallAccountEmail('');
+    setEditWallAccountPassword('');
+    setEditWallAccountPin('');
+    setEditWallAccountNotas('');
+    setEditWallAccountLimite(1);
+    setEditWallAccountExistingId(wall.cuenta_id || '');
+
     authFetch('/api/admin/avg-vpn/profiles')
       .then(r => r.json())
       .then(d => {
@@ -1053,27 +1084,81 @@ export default function App() {
         }
       })
       .catch(() => {});
+
+    authFetch('/api/admin/accounts/categories')
+      .then(r => r.json())
+      .then(d => {
+        if (d?.codigo === 0 && Array.isArray(d.data)) {
+          setAccountCategoriesList(d.data);
+          if (d.data.length > 0) {
+            const preferredCatId =
+              wall.cuenta_categoria_id && d.data.some((c: any) => Number(c.id) === Number(wall.cuenta_categoria_id))
+                ? Number(wall.cuenta_categoria_id)
+                : d.data[0].id;
+            setEditWallAccountCatId(preferredCatId);
+            loadEditAvailableAccountsForCat(preferredCatId, wall.cuenta_id);
+          } else {
+            setEditWallAccountCatId('');
+            setEditWallAvailableAccounts([]);
+          }
+        }
+      })
+      .catch(() => {});
   };
 
-  // Submit Wallpaper Edit (Change category, name, tags, description, profile_id)
+  // Submit Wallpaper Edit (Change category, name, tags, description, profile_id, streaming account)
   const handleUpdateWallpaper = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingWallpaper) return;
+
+    const nextProfileId = editWallProfileId.trim() || null;
+    const payload: Record<string, any> = {
+      nombre: editWallName.trim(),
+      categoria: editWallCat,
+      descripcion: editWallDesc.trim(),
+      tags: editWallTags.trim(),
+      es_premium: editWallPremium ? 1 : 0,
+      activo: editWallActivo ? 1 : 0,
+      profile_id: nextProfileId
+    };
+
+    if (editWallPremium) {
+      if (editWallAccountAction === 'none') {
+        payload.cuenta_id = null;
+      } else if (editWallAccountAction === 'existing') {
+        if (!editWallAccountExistingId) {
+          showToast('Selecciona una cuenta existente con cupo disponible o cambia a "Sin cuenta" / "Añadir nueva".', 'error');
+          return;
+        }
+        payload.cuenta_id = Number(editWallAccountExistingId);
+      } else if (editWallAccountAction === 'new') {
+        if (!editWallAccountEmail.trim() || !editWallAccountPassword.trim()) {
+          showToast('Para añadir una nueva cuenta streaming, ingresa el usuario/correo y la contraseña.', 'error');
+          return;
+        }
+        if (accountCategoriesList.length > 0 && !editWallAccountCatId) {
+          showToast('Selecciona la categoría de servicio para la nueva cuenta.', 'error');
+          return;
+        }
+        payload.crear_nueva_cuenta = true;
+        payload.cuenta_correo = editWallAccountEmail.trim();
+        payload.cuenta_password = editWallAccountPassword.trim();
+        payload.cuenta_pin = editWallAccountPin.trim();
+        payload.cuenta_notas = editWallAccountNotas.trim();
+        payload.cuenta_limite_entregas = Math.max(1, editWallAccountLimite || 1);
+        if (editWallAccountCatId) {
+          payload.cuenta_categoria_id = Number(editWallAccountCatId);
+        }
+      }
+      // If editWallAccountAction === 'keep', omit cuenta_id so existing link stays intact
+    }
+
     setIsUpdatingWallpaper(true);
     try {
-      const nextProfileId = editWallProfileId.trim() || null;
       const res = await authFetch(`/api/admin/wallpapers/${editingWallpaper.cod_wallpaper}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          nombre: editWallName.trim(),
-          categoria: editWallCat,
-          descripcion: editWallDesc.trim(),
-          tags: editWallTags.trim(),
-          es_premium: editWallPremium ? 1 : 0,
-          activo: editWallActivo ? 1 : 0,
-          profile_id: nextProfileId
-        })
+        body: JSON.stringify(payload)
       });
       const data = await res.json();
       if (data.codigo === 0) {
@@ -1082,9 +1167,11 @@ export default function App() {
         loadWallpapers();
         loadCategories();
         if (selectedWallpaperDetail && selectedWallpaperDetail.cod_wallpaper === editingWallpaper.cod_wallpaper) {
+          const updated = data.data || {};
           const matchedProfile = avgProfilesOptions.find(p => p.id === nextProfileId);
           setSelectedWallpaperDetail(prev => prev ? {
             ...prev,
+            ...updated,
             nombre: editWallName.trim(),
             categoria: editWallCat,
             descripcion: editWallDesc.trim(),
@@ -5044,12 +5131,7 @@ export default function App() {
                       <input
                         type="checkbox"
                         checked={wallPremium}
-                        onChange={e => {
-                          setWallPremium(e.target.checked);
-                          if (e.target.checked && accountCategoriesList.length === 0) {
-                            loadAccountCategoriesForUpload();
-                          }
-                        }}
+                        onChange={e => setWallPremium(e.target.checked)}
                         className="rounded border-slate-700 text-amber-500 focus:ring-0"
                       />
                       <span className="text-xs font-semibold text-slate-200 flex items-center gap-1">
@@ -5069,316 +5151,12 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* ASOCIAR CUENTA DE REGALO AL WALLPAPER (PREMIO FLUTTER) */}
                   {wallPremium && (
-                    <div className="p-4 bg-gradient-to-br from-indigo-950/40 via-slate-900/60 to-slate-900/90 border border-indigo-500/30 rounded-2xl space-y-3.5">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2 text-xs font-bold text-indigo-400">
-                          <Gift className="w-4 h-4 text-indigo-400" />
-                          <span>🎁 Cuenta de Regalo Asociada (Premio Flutter)</span>
-                        </div>
-                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 font-semibold border border-indigo-500/30">
-                          Recompensa Activa
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-400 leading-relaxed">
-                        Al desbloquear este fondo premium en la app móvil tras ver el anuncio, el sistema entregará automáticamente las credenciales de esta cuenta en pantalla al usuario sin presionar ningún botón adicional.
-                      </p>
-
-                      {/* 1. Categoría de Servicio */}
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-300 mb-1 flex items-center justify-between">
-                          <span>1. Categoría de Cuenta / Servicio <span className="text-rose-400">*</span></span>
-                          {loadingAccountsForCat && (
-                            <span className="text-[10px] text-indigo-400 flex items-center gap-1 font-normal">
-                              <RefreshCw className="w-3 h-3 animate-spin" /> Buscando cuentas con cupo...
-                            </span>
-                          )}
-                        </label>
-                        <select
-                          value={wallAccountCatId}
-                          onChange={e => {
-                            const val = Number(e.target.value);
-                            setWallAccountCatId(val);
-                            if (val) {
-                              loadAvailableAccountsForCat(val);
-                            } else {
-                              setAvailableAccountsList([]);
-                              setWallAccountExistingId('');
-                            }
-                          }}
-                          className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-indigo-500"
-                        >
-                          <option value="">-- Seleccionar Categoría (Netflix, Spotify, Disney+...) --</option>
-                          {accountCategoriesList.map(c => (
-                            <option key={c.id} value={c.id}>{c.nombre}</option>
-                          ))}
-                        </select>
-                      </div>
-
-                      {/* When category is selected */}
-                      {wallAccountCatId ? (
-                        <div className="space-y-3 pt-2 border-t border-slate-800/80">
-                          {/* Toggle Mode: Existing vs New */}
-                          <div className="flex items-center gap-2 p-1 bg-slate-950 rounded-xl border border-slate-800">
-                            <button
-                              type="button"
-                              onClick={() => setWallAccountMode('existing')}
-                              className={`flex-1 py-1.5 px-2.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                                wallAccountMode === 'existing'
-                                  ? 'bg-indigo-600 text-white shadow-sm'
-                                  : 'text-slate-400 hover:text-white'
-                              }`}
-                            >
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              <span>Usar Registrada ({availableAccountsList.length})</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setWallAccountMode('new')}
-                              className={`flex-1 py-1.5 px-2.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                                wallAccountMode === 'new'
-                                  ? 'bg-indigo-600 text-white shadow-sm'
-                                  : 'text-slate-400 hover:text-white'
-                              }`}
-                            >
-                              <Plus className="w-3.5 h-3.5" />
-                              <span>Crear Nueva Cuenta</span>
-                            </button>
-                          </div>
-
-                          {/* MODE: EXISTING ACCOUNT SELECTION - ALL REGISTERED ACCOUNTS FOR THIS CATEGORY */}
-                          {wallAccountMode === 'existing' && (
-                            <div className="space-y-2.5">
-                              {availableAccountsList.length > 0 ? (
-                                <>
-                                  <div className="flex items-center justify-between">
-                                    <label className="block text-[11px] font-semibold text-slate-300">
-                                      Cuentas de {accountCategoriesList.find(c => c.id === wallAccountCatId)?.nombre || 'esta categoría'} con cupos libres ({availableAccountsList.length}):
-                                    </label>
-                                    <span className="text-[10px] text-indigo-400">
-                                      Haz clic para seleccionar
-                                    </span>
-                                  </div>
-
-                                  <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-                                    {availableAccountsList.map(acc => {
-                                      const isSelected = Number(wallAccountExistingId) === Number(acc.id);
-                                      const totalEnt = acc.total_entregas || 0;
-                                      const limEnt = acc.limite_entregas || 1;
-                                      const libres = acc.cupos_restantes ?? Math.max(0, limEnt - totalEnt);
-                                      const percent = Math.min(100, Math.round((totalEnt / limEnt) * 100));
-
-                                      return (
-                                        <div
-                                          key={acc.id}
-                                          onClick={() => setWallAccountExistingId(acc.id)}
-                                          className={`p-3 rounded-xl border transition cursor-pointer flex flex-col gap-2 ${
-                                            isSelected
-                                              ? 'bg-indigo-950/50 border-indigo-500 shadow-md shadow-indigo-600/10 ring-1 ring-indigo-500'
-                                              : 'bg-slate-950/80 border-slate-800 hover:border-slate-700 hover:bg-slate-900/60'
-                                          }`}
-                                        >
-                                          <div className="flex items-center justify-between gap-2">
-                                            <div className="flex items-center gap-2 min-w-0">
-                                              <input
-                                                type="radio"
-                                                name="selected_account_radio"
-                                                checked={isSelected}
-                                                onChange={() => setWallAccountExistingId(acc.id)}
-                                                className="text-indigo-600 focus:ring-0 cursor-pointer"
-                                              />
-                                              <span className="font-mono font-bold text-xs text-white truncate select-all">
-                                                {acc.correo}
-                                              </span>
-                                            </div>
-
-                                            <div className="flex items-center gap-1.5 shrink-0">
-                                              {acc.pin && (
-                                                <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/25">
-                                                  PIN: {acc.pin}
-                                                </span>
-                                              )}
-                                              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/25">
-                                                {libres} cupos libres
-                                              </span>
-                                            </div>
-                                          </div>
-
-                                          {/* Quota Progress Meter */}
-                                          <div className="space-y-1">
-                                            <div className="flex items-center justify-between text-[10px] text-slate-400">
-                                              <span className="flex items-center gap-1">
-                                                <Users className="w-3 h-3 text-slate-500" />
-                                                <span>Límite de asignaciones:</span>
-                                              </span>
-                                              <span className="font-mono text-slate-300 font-medium">
-                                                {totalEnt} / {limEnt} entregadas ({percent}%)
-                                              </span>
-                                            </div>
-                                            <div className="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
-                                              <div
-                                                className="h-full bg-gradient-to-r from-emerald-500 via-teal-500 to-indigo-500 transition-all duration-300"
-                                                style={{ width: `${percent}%` }}
-                                              />
-                                            </div>
-                                          </div>
-
-                                          {/* Nota / Instrucciones */}
-                                          {acc.notas && (
-                                            <div className="text-[11px] text-slate-300 bg-slate-900/80 px-2.5 py-1.5 rounded-lg border border-slate-800/80 flex items-start gap-1.5">
-                                              <FileText className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
-                                              <span className="italic leading-tight">Nota: "{acc.notas}"</span>
-                                            </div>
-                                          )}
-
-                                          {/* Wallpapers Already Associated */}
-                                          {acc.wallpapers_asociados && acc.wallpapers_asociados.length > 0 && (
-                                            <div className="text-[10px] text-indigo-300/80 flex items-center gap-1 truncate">
-                                              <Sparkles className="w-3 h-3 text-indigo-400 shrink-0" />
-                                              <span className="truncate">
-                                                Asociada a: {acc.wallpapers_asociados.map((w: any) => w.nombre).join(', ')}
-                                              </span>
-                                            </div>
-                                          )}
-
-                                          {isSelected && (
-                                            <div className="pt-1 border-t border-indigo-500/30 flex items-center justify-between text-[10px] text-indigo-300 font-semibold">
-                                              <span className="flex items-center gap-1">
-                                                <CheckCircle2 className="w-3 h-3 text-indigo-400" />
-                                                Cuenta seleccionada para este wallpaper
-                                              </span>
-                                              <span className="text-slate-400 font-normal">ID #{acc.id}</span>
-                                            </div>
-                                          )}
-                                        </div>
-                                      );
-                                    })}
-                                  </div>
-                                </>
-                              ) : (
-                                <div className="p-3.5 bg-slate-950 border border-slate-800 rounded-xl text-center space-y-2">
-                                  <p className="text-xs text-slate-400">
-                                    No hay cuentas registradas de <span className="font-semibold text-white">{accountCategoriesList.find(c => c.id === wallAccountCatId)?.nombre || 'esta categoría'}</span> con cupos libres. Todas han alcanzado su límite o están agotadas.
-                                  </p>
-                                  <button
-                                    type="button"
-                                    onClick={() => setWallAccountMode('new')}
-                                    className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5"
-                                  >
-                                    <Plus className="w-3.5 h-3.5" />
-                                    <span>Registrar nueva cuenta de {accountCategoriesList.find(c => c.id === wallAccountCatId)?.nombre || 'esta categoría'}</span>
-                                  </button>
-                                </div>
-                              )}
-                            </div>
-                          )}
-
-                          {/* MODE: CREATE NEW ACCOUNT (WITH ALL FIELDS + TELEGRAM SYNC) */}
-                          {wallAccountMode === 'new' && (
-                            <div className="space-y-3 bg-slate-950/70 p-3.5 rounded-xl border border-slate-800">
-                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                                <div>
-                                  <label className="block text-[11px] font-semibold text-slate-300 mb-1">
-                                    Correo / Usuario <span className="text-rose-400">*</span>
-                                  </label>
-                                  <input
-                                    type="email"
-                                    required
-                                    value={wallAccountEmail}
-                                    onChange={e => setWallAccountEmail(e.target.value)}
-                                    placeholder="cuenta_regalo@gmail.com"
-                                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-indigo-500 font-mono"
-                                  />
-                                </div>
-
-                                <div>
-                                  <label className="block text-[11px] font-semibold text-slate-300 mb-1">
-                                    Contraseña <span className="text-rose-400">*</span>
-                                  </label>
-                                  <input
-                                    type="text"
-                                    required
-                                    value={wallAccountPassword}
-                                    onChange={e => setWallAccountPassword(e.target.value)}
-                                    placeholder="Password123!"
-                                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-indigo-500 font-mono"
-                                  />
-                                </div>
-                              </div>
-
-                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                                <div>
-                                  <label className="block text-[11px] font-semibold text-slate-300 mb-1 flex items-center justify-between">
-                                    <span>PIN de Acceso</span>
-                                    <span className="text-[10px] text-slate-500 font-normal">Opcional</span>
-                                  </label>
-                                  <input
-                                    type="text"
-                                    value={wallAccountPin}
-                                    onChange={e => setWallAccountPin(e.target.value)}
-                                    placeholder="Ej. 1234 (opcional)"
-                                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-indigo-500 font-mono"
-                                  />
-                                </div>
-
-                                <div>
-                                  <label className="block text-[11px] font-semibold text-slate-300 mb-1 flex items-center justify-between">
-                                    <span>Límite de asignaciones (Cupo) <span className="text-rose-400">*</span></span>
-                                    <span className="text-[10px] text-indigo-400 font-bold">{wallAccountLimiteEntregas} usuario(s)</span>
-                                  </label>
-                                  <div className="flex items-center gap-1.5">
-                                    <input
-                                      type="number"
-                                      min={1}
-                                      max={1000}
-                                      value={wallAccountLimiteEntregas}
-                                      onChange={e => setWallAccountLimiteEntregas(Math.max(1, parseInt(e.target.value || '1', 10)))}
-                                      className="w-20 bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-xs text-white font-mono outline-none focus:border-indigo-500"
-                                    />
-                                    <div className="flex gap-1">
-                                      {[1, 3, 5, 10, 20].map(n => (
-                                        <button
-                                          key={n}
-                                          type="button"
-                                          onClick={() => setWallAccountLimiteEntregas(n)}
-                                          className={`px-2 py-1 rounded-lg text-[10px] font-semibold transition cursor-pointer ${
-                                            wallAccountLimiteEntregas === n ? 'bg-indigo-600 text-white shadow-sm' : 'bg-slate-900 text-slate-400 hover:text-white'
-                                          }`}
-                                        >
-                                          {n}
-                                        </button>
-                                      ))}
-                                    </div>
-                                  </div>
-                                  <p className="text-[10px] text-slate-500 mt-1">
-                                    {wallAccountLimiteEntregas === 1 ? '1 usuario: La cuenta será exclusiva.' : `${wallAccountLimiteEntregas} usuarios: Se repartirá aleatoriamente a hasta ${wallAccountLimiteEntregas} personas antes de desactivarse.`}
-                                  </p>
-                                </div>
-                              </div>
-
-                              <div>
-                                <label className="block text-[11px] font-semibold text-slate-300 mb-1 flex items-center justify-between">
-                                  <span>Nota / Instrucciones de la Cuenta <span className="text-amber-400">*</span></span>
-                                  <span className="text-[10px] text-slate-400">Se entregará al usuario en la app y a Telegram</span>
-                                </label>
-                                <textarea
-                                  rows={2}
-                                  value={wallAccountNotas}
-                                  onChange={e => setWallAccountNotas(e.target.value)}
-                                  placeholder="Ej. Perfil #3 Amaranta, válida por 3 meses, no cambiar contraseña ni correo..."
-                                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white outline-none focus:border-indigo-500 resize-none"
-                                />
-                              </div>
-
-                              <div className="flex items-center gap-2 p-2.5 bg-sky-950/40 border border-sky-500/30 rounded-xl text-[11px] text-sky-300">
-                                <Send className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                                <span>Esta cuenta se guardará en la base de datos y se publicará automáticamente en el tema de Telegram de su categoría al guardar el wallpaper.</span>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      ) : null}
+                    <div className="px-3.5 py-2.5 bg-indigo-950/30 border border-indigo-500/25 rounded-xl flex items-start gap-2 text-[11px] text-indigo-200/90">
+                      <Gift className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5" />
+                      <span>
+                        Se publicará como <strong>Premium</strong> sin requerir cuenta en este paso. Luego podrás asociarle, cambiarle o añadirle cuentas streaming desde <strong>Editar Wallpaper</strong> o en lote desde <strong>Cuentas &amp; Regalos</strong>.
+                      </span>
                     </div>
                   )}
 
@@ -5411,7 +5189,7 @@ export default function App() {
       {/* EDIT WALLPAPER MODAL */}
       {editingWallpaper && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm">
-          <div className="w-full max-w-lg bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
+          <div className="w-full max-w-xl bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden shadow-2xl flex flex-col max-h-[92vh]">
             <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/50">
               <div className="flex items-center gap-2">
                 <div className="p-2 bg-indigo-500/10 text-indigo-400 rounded-xl">
@@ -5419,7 +5197,7 @@ export default function App() {
                 </div>
                 <div>
                   <h3 className="text-sm font-bold text-white">Editar Wallpaper #{editingWallpaper.cod_wallpaper}</h3>
-                  <p className="text-[10px] text-slate-400">Actualiza categoría, título, etiquetas y estado</p>
+                  <p className="text-[10px] text-slate-400">Actualiza categoría, etiquetas, estado y cuenta streaming asociada</p>
                 </div>
               </div>
               <button
@@ -5462,7 +5240,7 @@ export default function App() {
               <div>
                 <label className="block text-[11px] font-semibold text-slate-300 mb-1">Descripción</label>
                 <textarea
-                  rows={3}
+                  rows={2}
                   value={editWallDesc}
                   onChange={e => setEditWallDesc(e.target.value)}
                   placeholder="Descripción del fondo..."
@@ -5527,6 +5305,300 @@ export default function App() {
                   <span className="text-xs text-slate-200 font-semibold">Activo (Público)</span>
                 </label>
               </div>
+
+              {/* STREAMING ACCOUNT / GIFT MANAGEMENT INSIDE EDIT WALLPAPER */}
+              {editWallPremium && (
+                <div className="p-4 bg-gradient-to-br from-indigo-950/35 via-slate-950/75 to-slate-950 border border-indigo-500/30 rounded-2xl space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-bold text-indigo-300">
+                      <Gift className="w-4 h-4 text-indigo-400" />
+                      <span>Cuenta Streaming / Regalo Asociada</span>
+                    </div>
+                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-900 text-slate-300 border border-slate-700">
+                      Opcional
+                    </span>
+                  </div>
+
+                  {/* Current Linked Account Summary */}
+                  {editingWallpaper.cuenta_id ? (
+                    <div className="p-2.5 bg-slate-900/90 border border-emerald-500/25 rounded-xl flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <div className="min-w-0">
+                        <span className="text-[10px] text-emerald-400 font-semibold uppercase tracking-wide block">
+                          Cuenta actual vinculada #{editingWallpaper.cuenta_id}
+                        </span>
+                        <span className="font-mono text-white font-semibold block truncate">
+                          {editingWallpaper.cuenta_correo || 'Cuenta asociada'}
+                        </span>
+                        <span className="text-[10px] text-slate-400">
+                          {editingWallpaper.cuenta_categoria || 'Servicio'} • Entregas: {editingWallpaper.cuenta_total_entregas ?? 0}/{editingWallpaper.cuenta_limite_entregas ?? 1}
+                          {editingWallpaper.cuenta_pin ? ` • PIN: ${editingWallpaper.cuenta_pin}` : ''}
+                        </span>
+                      </div>
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/25">
+                        {editingWallpaper.cuenta_estado || 'ACTIVA'}
+                      </span>
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-slate-400">
+                      Este wallpaper aún no tiene una cuenta fija vinculada. Puedes dejarlo sin cuenta, elegir una cuenta existente o añadir una nueva ahora mismo.
+                    </p>
+                  )}
+
+                  {/* Action Selector */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 bg-slate-950 rounded-xl border border-slate-800">
+                    {editingWallpaper.cuenta_id && (
+                      <button
+                        type="button"
+                        onClick={() => setEditWallAccountAction('keep')}
+                        className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                          editWallAccountAction === 'keep'
+                            ? 'bg-emerald-600 text-white shadow-sm'
+                            : 'text-slate-400 hover:text-white hover:bg-slate-900'
+                        }`}
+                      >
+                        Mantener
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setEditWallAccountAction('none')}
+                      className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                        editWallAccountAction === 'none'
+                          ? 'bg-slate-700 text-white shadow-sm'
+                          : 'text-slate-400 hover:text-white hover:bg-slate-900'
+                      }`}
+                    >
+                      {editingWallpaper.cuenta_id ? 'Quitar cuenta' : 'Sin cuenta'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditWallAccountAction('existing')}
+                      className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                        editWallAccountAction === 'existing'
+                          ? 'bg-indigo-600 text-white shadow-sm'
+                          : 'text-slate-400 hover:text-white hover:bg-slate-900'
+                      }`}
+                    >
+                      Elegir existente
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditWallAccountAction('new')}
+                      className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                        editWallAccountAction === 'new'
+                          ? 'bg-indigo-600 text-white shadow-sm'
+                          : 'text-slate-400 hover:text-white hover:bg-slate-900'
+                      }`}
+                    >
+                      + Añadir nueva
+                    </button>
+                  </div>
+
+                  {/* EXISTING OR NEW: Category Selector */}
+                  {(editWallAccountAction === 'existing' || editWallAccountAction === 'new') && (
+                    <div className="space-y-3 pt-1">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-300 mb-1 flex items-center justify-between">
+                          <span>Categoría de Cuenta / Servicio</span>
+                          {loadingEditWallAccounts && (
+                            <span className="text-[10px] text-indigo-400 flex items-center gap-1 font-normal">
+                              <RefreshCw className="w-3 h-3 animate-spin" /> Buscando...
+                            </span>
+                          )}
+                        </label>
+                        <select
+                          value={editWallAccountCatId}
+                          onChange={e => {
+                            const val = Number(e.target.value);
+                            setEditWallAccountCatId(val || '');
+                            if (val) {
+                              loadEditAvailableAccountsForCat(val, editingWallpaper.cuenta_id);
+                            } else {
+                              setEditWallAvailableAccounts([]);
+                              setEditWallAccountExistingId('');
+                            }
+                          }}
+                          className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-indigo-500"
+                        >
+                          <option value="">-- Seleccionar Categoría (Netflix, Spotify, Disney+...) --</option>
+                          {accountCategoriesList.map(c => (
+                            <option key={c.id} value={c.id}>{c.nombre}</option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {/* MODE: CHOOSE EXISTING ACCOUNT */}
+                      {editWallAccountAction === 'existing' && (
+                        <div className="space-y-2">
+                          {editWallAvailableAccounts.length > 0 ? (
+                            <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                              {editWallAvailableAccounts.map(acc => {
+                                const isSelected = Number(editWallAccountExistingId) === Number(acc.id);
+                                const totalEnt = acc.total_entregas || 0;
+                                const limEnt = acc.limite_entregas || 1;
+                                const libres = acc.cupos_restantes ?? Math.max(0, limEnt - totalEnt);
+                                const percent = Math.min(100, Math.round((totalEnt / limEnt) * 100));
+
+                                return (
+                                  <div
+                                    key={acc.id}
+                                    onClick={() => setEditWallAccountExistingId(acc.id)}
+                                    className={`p-2.5 rounded-xl border transition cursor-pointer space-y-1.5 ${
+                                      isSelected
+                                        ? 'bg-indigo-950/50 border-indigo-500 ring-1 ring-indigo-500/60'
+                                        : 'bg-slate-900/70 border-slate-800 hover:border-slate-700'
+                                    }`}
+                                  >
+                                    <div className="flex items-center justify-between gap-2">
+                                      <div className="flex items-center gap-2 min-w-0">
+                                        <input
+                                          type="radio"
+                                          name="edit_selected_account_radio"
+                                          checked={isSelected}
+                                          onChange={() => setEditWallAccountExistingId(acc.id)}
+                                          className="text-indigo-600 focus:ring-0 cursor-pointer"
+                                        />
+                                        <span className="font-mono font-bold text-xs text-white truncate">
+                                          {acc.correo}
+                                        </span>
+                                      </div>
+                                      <div className="flex items-center gap-1.5 shrink-0">
+                                        {acc.pin && (
+                                          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/25">
+                                            PIN: {acc.pin}
+                                          </span>
+                                        )}
+                                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/25">
+                                          {libres} libres
+                                        </span>
+                                      </div>
+                                    </div>
+                                    <div className="flex items-center gap-2 text-[10px] text-slate-400">
+                                      <div className="flex-1 h-1.5 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
+                                        <div
+                                          className="h-full bg-gradient-to-r from-emerald-500 to-indigo-500"
+                                          style={{ width: `${percent}%` }}
+                                        />
+                                      </div>
+                                      <span className="font-mono shrink-0">{totalEnt}/{limEnt}</span>
+                                    </div>
+                                    {acc.notas && (
+                                      <p className="text-[10px] text-slate-400 italic truncate">Nota: {acc.notas}</p>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            <div className="p-3 bg-slate-950 border border-slate-800 rounded-xl text-center space-y-2">
+                              <p className="text-[11px] text-slate-400">
+                                No hay cuentas disponibles con cupo libre en esta categoría.
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() => setEditWallAccountAction('new')}
+                                className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-[11px] font-semibold transition cursor-pointer inline-flex items-center gap-1"
+                              >
+                                <Plus className="w-3 h-3" />
+                                <span>Crear nueva cuenta aquí</span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* MODE: CREATE NEW ACCOUNT */}
+                      {editWallAccountAction === 'new' && (
+                        <div className="space-y-2.5 bg-slate-950/80 p-3 rounded-xl border border-slate-800">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                                Usuario / Correo <span className="text-rose-400">*</span>
+                              </label>
+                              <input
+                                type="text"
+                                value={editWallAccountEmail}
+                                onChange={e => setEditWallAccountEmail(e.target.value)}
+                                placeholder="cuenta_regalo@gmail.com"
+                                className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-indigo-500 font-mono"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                                Contraseña <span className="text-rose-400">*</span>
+                              </label>
+                              <input
+                                type="text"
+                                value={editWallAccountPassword}
+                                onChange={e => setEditWallAccountPassword(e.target.value)}
+                                placeholder="Password123!"
+                                className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-indigo-500 font-mono"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                                PIN (Opcional)
+                              </label>
+                              <input
+                                type="text"
+                                value={editWallAccountPin}
+                                onChange={e => setEditWallAccountPin(e.target.value)}
+                                placeholder="Ej. 1234"
+                                className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-indigo-500 font-mono"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                                Límite de entregas
+                              </label>
+                              <div className="flex items-center gap-1.5">
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={10000}
+                                  value={editWallAccountLimite}
+                                  onChange={e => setEditWallAccountLimite(Math.max(1, parseInt(e.target.value || '1', 10)))}
+                                  className="w-20 bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-2 text-xs text-white font-mono outline-none focus:border-indigo-500"
+                                />
+                                <div className="flex gap-1">
+                                  {[1, 3, 5, 10].map(n => (
+                                    <button
+                                      key={n}
+                                      type="button"
+                                      onClick={() => setEditWallAccountLimite(n)}
+                                      className={`px-2 py-1 rounded-lg text-[10px] font-semibold transition cursor-pointer ${
+                                        editWallAccountLimite === n ? 'bg-indigo-600 text-white' : 'bg-slate-900 text-slate-400 hover:text-white'
+                                      }`}
+                                    >
+                                      {n}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                              Notas / Instrucciones (Opcional)
+                            </label>
+                            <textarea
+                              rows={2}
+                              value={editWallAccountNotas}
+                              onChange={e => setEditWallAccountNotas(e.target.value)}
+                              placeholder="Ej. Perfil #2, no cambiar contraseña..."
+                              className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white outline-none focus:border-indigo-500 resize-none"
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div className="pt-3 border-t border-slate-800 flex items-center justify-end gap-2">
                 <button

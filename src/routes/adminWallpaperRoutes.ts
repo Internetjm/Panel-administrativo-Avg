@@ -102,9 +102,23 @@ router.get('/', requireAdminAuth, (req: AuthenticatedRequest, res: Response) => 
         ap.method as avg_profile_method
       FROM wallpapers w
       LEFT JOIN usuarios_admin u ON (u.usuario = w.creado_por OR u.id = w.usuario_id)
-      LEFT JOIN cuentas_regalo cr ON (cr.wallpaper_id = w.cod_wallpaper OR cr.id = w.cuenta_id)
+      LEFT JOIN cuentas_regalo cr ON cr.id = COALESCE(
+        w.cuenta_id,
+        (
+          SELECT cr2.id
+          FROM cuentas_regalo cr2
+          WHERE (
+            cr2.wallpaper_id = w.cod_wallpaper
+            OR cr2.id IN (SELECT cw.cuenta_id FROM cuentas_wallpapers cw WHERE cw.wallpaper_id = w.cod_wallpaper)
+          )
+          AND cr2.activo = 1
+          ORDER BY CASE WHEN cr2.estado = 'DISPONIBLE' THEN 0 ELSE 1 END, cr2.id DESC
+          LIMIT 1
+        )
+      )
       LEFT JOIN avg_vpn_profiles ap ON ap.id = w.avg_profile_id
       ${whereSql}
+      GROUP BY w.cod_wallpaper
       ORDER BY w.cod_wallpaper DESC
       LIMIT ? OFFSET ?
     `).all(...params, limit, offset);
@@ -152,7 +166,20 @@ router.get('/:id', requireAdminAuth, (req: AuthenticatedRequest, res: Response) 
         ap.method as avg_profile_method
       FROM wallpapers w
       LEFT JOIN usuarios_admin u ON (u.usuario = w.creado_por OR u.id = w.usuario_id)
-      LEFT JOIN cuentas_regalo cr ON (cr.wallpaper_id = w.cod_wallpaper OR cr.id = w.cuenta_id)
+      LEFT JOIN cuentas_regalo cr ON cr.id = COALESCE(
+        w.cuenta_id,
+        (
+          SELECT cr2.id
+          FROM cuentas_regalo cr2
+          WHERE (
+            cr2.wallpaper_id = w.cod_wallpaper
+            OR cr2.id IN (SELECT cw.cuenta_id FROM cuentas_wallpapers cw WHERE cw.wallpaper_id = w.cod_wallpaper)
+          )
+          AND cr2.activo = 1
+          ORDER BY CASE WHEN cr2.estado = 'DISPONIBLE' THEN 0 ELSE 1 END, cr2.id DESC
+          LIMIT 1
+        )
+      )
       LEFT JOIN avg_vpn_profiles ap ON ap.id = w.avg_profile_id
       WHERE w.cod_wallpaper = ?
     `).get(req.params.id);
@@ -546,14 +573,41 @@ router.put('/:id', requireAdminAuth, async (req: AuthenticatedRequest, res: Resp
       cuenta_categoria_id,
       cuenta_notas,
       cuenta_limite_entregas,
+      crear_nueva_cuenta,
       tiene_regalo
     } = req.body;
 
-    let finalCuentaId = cuenta_id !== undefined ? (cuenta_id ? parseInt(cuenta_id, 10) : null) : existing.cuenta_id;
+    const hasCuentaIdField = Object.prototype.hasOwnProperty.call(req.body, 'cuenta_id');
+    const createNewAccountRequested = Boolean(crear_nueva_cuenta);
+    let finalCuentaId: number | null = createNewAccountRequested
+      ? null
+      : hasCuentaIdField
+        ? (cuenta_id ? parseInt(String(cuenta_id), 10) : null)
+        : existing.cuenta_id;
+
+    if (finalCuentaId !== null && (!Number.isInteger(finalCuentaId) || finalCuentaId <= 0)) {
+      finalCuentaId = null;
+    }
+
+    // If explicitly unlinking or changing the primary account, remove old link from this wallpaper
+    if (
+      (hasCuentaIdField && finalCuentaId !== existing.cuenta_id) ||
+      (createNewAccountRequested && existing.cuenta_id)
+    ) {
+      if (existing.cuenta_id) {
+        db.prepare('DELETE FROM cuentas_wallpapers WHERE cuenta_id = ? AND wallpaper_id = ?').run(existing.cuenta_id, id);
+        db.prepare('UPDATE cuentas_regalo SET wallpaper_id = NULL WHERE id = ? AND wallpaper_id = ?').run(existing.cuenta_id, id);
+      }
+      if (hasCuentaIdField && finalCuentaId === null && !cuenta_correo) {
+        // Explicit unlink requested: clear all direct account links on this wallpaper
+        db.prepare('DELETE FROM cuentas_wallpapers WHERE wallpaper_id = ?').run(id);
+        db.prepare('UPDATE cuentas_regalo SET wallpaper_id = NULL WHERE wallpaper_id = ?').run(id);
+      }
+    }
 
     // If new credentials submitted directly
     if (cuenta_correo && cuenta_password) {
-      if (finalCuentaId) {
+      if (finalCuentaId && !createNewAccountRequested) {
         // Update existing account
         db.prepare(`
           UPDATE cuentas_regalo SET
@@ -598,70 +652,75 @@ router.put('/:id', requireAdminAuth, async (req: AuthenticatedRequest, res: Resp
           }
         }
 
-        if (catId) {
-          const limitVal = cuenta_limite_entregas ? Math.max(1, parseInt(cuenta_limite_entregas, 10)) : 1;
-          const notasVal = cuenta_notas ? String(cuenta_notas).trim() : '';
-          const pinVal = cuenta_pin ? String(cuenta_pin).trim() : '';
-          const correoVal = String(cuenta_correo).trim();
-          const passVal = String(cuenta_password).trim();
+        if (!catId) {
+          return res.status(400).json({
+            codigo: 1,
+            mensaje: 'No existe ninguna categoría de cuentas creada. Crea primero una categoría en "Cuentas & Regalos".'
+          });
+        }
 
-          const tgAccountsConfig = getTelegramAccountsConfig(catChatId);
-          const targetChatId = catChatId || tgAccountsConfig.chatId;
+        const limitVal = cuenta_limite_entregas ? Math.max(1, parseInt(cuenta_limite_entregas, 10)) : 1;
+        const notasVal = cuenta_notas ? String(cuenta_notas).trim() : '';
+        const pinVal = cuenta_pin ? String(cuenta_pin).trim() : '';
+        const correoVal = String(cuenta_correo).trim();
+        const passVal = String(cuenta_password).trim();
 
-          // 1. Insert into database first
-          const insAcc = db.prepare(`
-            INSERT INTO cuentas_regalo (
-              categoria_cuenta_id, categoria_nombre, correo, password, pin,
-              notas, wallpaper_id, estado, creado_por,
-              telegram_message_id, telegram_chat_id, telegram_thread_id,
-              limite_entregas, total_entregas, activo
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, 'DISPONIBLE', ?, '', ?, ?, ?, 0, 1)
-          `).run(
-            catId,
-            catNombre,
-            correoVal,
-            passVal,
-            pinVal,
-            notasVal,
-            id,
-            req.admin?.usuario || 'admin',
-            targetChatId,
-            catThreadId,
-            limitVal
-          );
-          finalCuentaId = Number(insAcc.lastInsertRowid);
-          db.prepare('INSERT OR IGNORE INTO cuentas_wallpapers (cuenta_id, wallpaper_id) VALUES (?, ?)').run(finalCuentaId, id);
+        const tgAccountsConfig = getTelegramAccountsConfig(catChatId);
+        const targetChatId = catChatId || tgAccountsConfig.chatId;
 
-          // 2. Publish account card to Telegram Topic
-          let tgMessageId = '';
-          if (tgAccountsConfig.token && targetChatId) {
-            try {
-              const pubResult = await publishAccountToTelegramTopic({
-                accountId: finalCuentaId,
-                categoriaNombre: catNombre,
-                correo: correoVal,
-                password: passVal,
-                pin: pinVal,
-                notas: notasVal,
-                limiteEntregas: limitVal,
-                wallpaperNombre: nombre || existing.nombre,
-                creadoPor: req.admin?.usuario || 'admin',
-                customChatId: targetChatId,
-                messageThreadId: catThreadId || undefined
-              });
-              if (pubResult.success && pubResult.messageId) {
-                tgMessageId = String(pubResult.messageId);
-                db.prepare('UPDATE cuentas_regalo SET telegram_message_id = ? WHERE id = ?').run(tgMessageId, finalCuentaId);
-              }
-            } catch (tgErr) {
-              console.error('[AdminWallpapers] Error al publicar cuenta en Telegram:', tgErr);
+        // 1. Insert into database first
+        const insAcc = db.prepare(`
+          INSERT INTO cuentas_regalo (
+            categoria_cuenta_id, categoria_nombre, correo, password, pin,
+            notas, wallpaper_id, estado, creado_por,
+            telegram_message_id, telegram_chat_id, telegram_thread_id,
+            limite_entregas, total_entregas, activo
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, 'DISPONIBLE', ?, '', ?, ?, ?, 0, 1)
+        `).run(
+          catId,
+          catNombre,
+          correoVal,
+          passVal,
+          pinVal,
+          notasVal,
+          id,
+          req.admin?.usuario || 'admin',
+          targetChatId,
+          catThreadId,
+          limitVal
+        );
+        finalCuentaId = Number(insAcc.lastInsertRowid);
+        db.prepare('INSERT OR IGNORE INTO cuentas_wallpapers (cuenta_id, wallpaper_id) VALUES (?, ?)').run(finalCuentaId, id);
+
+        // 2. Publish account card to Telegram Topic (best effort)
+        let tgMessageId = '';
+        if (tgAccountsConfig.token && targetChatId) {
+          try {
+            const pubResult = await publishAccountToTelegramTopic({
+              accountId: finalCuentaId,
+              categoriaNombre: catNombre,
+              correo: correoVal,
+              password: passVal,
+              pin: pinVal,
+              notas: notasVal,
+              limiteEntregas: limitVal,
+              wallpaperNombre: nombre || existing.nombre,
+              creadoPor: req.admin?.usuario || 'admin',
+              customChatId: targetChatId,
+              messageThreadId: catThreadId || undefined
+            });
+            if (pubResult.success && pubResult.messageId) {
+              tgMessageId = String(pubResult.messageId);
+              db.prepare('UPDATE cuentas_regalo SET telegram_message_id = ? WHERE id = ?').run(tgMessageId, finalCuentaId);
             }
+          } catch (tgErr) {
+            console.error('[AdminWallpapers] Error al publicar cuenta en Telegram:', tgErr);
           }
         }
       }
     } else if (finalCuentaId) {
       db.prepare('INSERT OR IGNORE INTO cuentas_wallpapers (cuenta_id, wallpaper_id) VALUES (?, ?)').run(finalCuentaId, id);
-      if (cuenta_id && cuenta_id !== existing.cuenta_id) {
+      if (hasCuentaIdField && finalCuentaId !== existing.cuenta_id) {
         try {
           const existingAcc = db.prepare(`
             SELECT cr.*, cc.chat_id as cat_chat_id, cc.message_thread_id as cat_thread_id
@@ -694,6 +753,7 @@ router.put('/:id', requireAdminAuth, async (req: AuthenticatedRequest, res: Resp
     const effectiveIsPremium = es_premium !== undefined ? (es_premium ? 1 : 0) : existing.es_premium;
     if (effectiveIsPremium === 0) {
       finalCuentaId = null;
+      db.prepare('DELETE FROM cuentas_wallpapers WHERE wallpaper_id = ?').run(id);
       if (existing.cuenta_id) {
         db.prepare('UPDATE cuentas_regalo SET wallpaper_id = NULL WHERE wallpaper_id = ?').run(id);
       }
@@ -788,13 +848,30 @@ router.put('/:id', requireAdminAuth, async (req: AuthenticatedRequest, res: Resp
         cr.pin as cuenta_pin,
         cr.categoria_nombre as cuenta_categoria,
         cr.estado as cuenta_estado,
+        cr.categoria_cuenta_id as cuenta_categoria_id,
+        cr.notas as cuenta_notas,
+        cr.limite_entregas as cuenta_limite_entregas,
+        cr.total_entregas as cuenta_total_entregas,
         w.avg_profile_id as profile_id,
         ap.name as avg_profile_name,
         ap.country as avg_profile_country,
         ap.carrier as avg_profile_carrier,
         ap.method as avg_profile_method
       FROM wallpapers w
-      LEFT JOIN cuentas_regalo cr ON (cr.wallpaper_id = w.cod_wallpaper OR cr.id = w.cuenta_id)
+      LEFT JOIN cuentas_regalo cr ON cr.id = COALESCE(
+        w.cuenta_id,
+        (
+          SELECT cr2.id
+          FROM cuentas_regalo cr2
+          WHERE (
+            cr2.wallpaper_id = w.cod_wallpaper
+            OR cr2.id IN (SELECT cw.cuenta_id FROM cuentas_wallpapers cw WHERE cw.wallpaper_id = w.cod_wallpaper)
+          )
+          AND cr2.activo = 1
+          ORDER BY CASE WHEN cr2.estado = 'DISPONIBLE' THEN 0 ELSE 1 END, cr2.id DESC
+          LIMIT 1
+        )
+      )
       LEFT JOIN avg_vpn_profiles ap ON ap.id = w.avg_profile_id
       WHERE w.cod_wallpaper = ?
     `).get(id);

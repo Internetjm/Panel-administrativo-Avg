@@ -25,11 +25,122 @@ function getClientDeviceId(req: Request): string {
   return (req.query.device_id as string) || '';
 }
 
-function formatWallpaperItem(w: any) {
+interface PublicLinkedAccountSummary {
+  cuenta_id: number;
+  limite_entregas: number;
+  cupos_restantes: number;
+  disponible: boolean;
+}
+
+interface WallpaperAccountsPublicInfo {
+  servicio: string | null;
+  cuentas_asociadas: PublicLinkedAccountSummary[];
+  total_cuentas_asociadas: number;
+  cuentas_disponibles_count: number;
+  cupos_totales_disponibles: number;
+  tiene_multiples_cuentas: boolean;
+}
+
+/**
+ * Fetches safe public metadata (NO credentials/passwords/emails/PINs) for all
+ * active accounts linked to the given wallpaper IDs in a single query.
+ * Each wallpaper belongs to a single service and may have N associated accounts.
+ */
+function fetchPublicAccountsByWallpaperIds(
+  db: ReturnType<typeof getDb>,
+  wallpaperIds: number[]
+): Map<number, WallpaperAccountsPublicInfo> {
+  const result = new Map<number, WallpaperAccountsPublicInfo>();
+  const uniqueIds = Array.from(new Set(wallpaperIds.filter(id => Number.isInteger(id) && id > 0)));
+  if (uniqueIds.length === 0) return result;
+
+  const placeholders = uniqueIds.map(() => '?').join(',');
+  const rows = db.prepare(`
+    SELECT DISTINCT
+      link.wallpaper_id,
+      cr.id AS cuenta_id,
+      COALESCE(cc.nombre, cr.categoria_nombre, 'Servicio Premium') AS servicio,
+      COALESCE(cr.limite_entregas, 1) AS limite_entregas,
+      COALESCE(cr.total_entregas, 0) AS total_entregas,
+      COALESCE(cr.estado, 'DISPONIBLE') AS estado
+    FROM (
+      SELECT cw.wallpaper_id AS wallpaper_id, cw.cuenta_id AS cuenta_id
+      FROM cuentas_wallpapers cw
+      WHERE cw.wallpaper_id IN (${placeholders})
+      UNION
+      SELECT cr_dir.wallpaper_id AS wallpaper_id, cr_dir.id AS cuenta_id
+      FROM cuentas_regalo cr_dir
+      WHERE cr_dir.wallpaper_id IN (${placeholders})
+      UNION
+      SELECT w_dir.cod_wallpaper AS wallpaper_id, w_dir.cuenta_id AS cuenta_id
+      FROM wallpapers w_dir
+      WHERE w_dir.cod_wallpaper IN (${placeholders}) AND w_dir.cuenta_id IS NOT NULL
+    ) link
+    JOIN cuentas_regalo cr ON cr.id = link.cuenta_id AND cr.activo = 1
+    LEFT JOIN categorias_cuentas cc ON cc.id = cr.categoria_cuenta_id
+    ORDER BY cr.id ASC
+  `).all(...uniqueIds, ...uniqueIds, ...uniqueIds) as Array<{
+    wallpaper_id: number;
+    cuenta_id: number;
+    servicio: string;
+    limite_entregas: number;
+    total_entregas: number;
+    estado: string;
+  }>;
+
+  const groupedByWall = new Map<number, Array<{ item: PublicLinkedAccountSummary; servicio: string }>>();
+  for (const r of rows) {
+    const limitVal = r.limite_entregas > 0 ? r.limite_entregas : 1;
+    const cuposRestantes = Math.max(0, limitVal - (r.total_entregas || 0));
+    const disponible = (r.estado === 'DISPONIBLE' || !r.estado) && cuposRestantes > 0;
+    const list = groupedByWall.get(r.wallpaper_id) || [];
+    list.push({
+      servicio: r.servicio,
+      item: {
+        cuenta_id: r.cuenta_id,
+        limite_entregas: limitVal,
+        cupos_restantes: cuposRestantes,
+        disponible
+      }
+    });
+    groupedByWall.set(r.wallpaper_id, list);
+  }
+
+  for (const wid of uniqueIds) {
+    const entries = groupedByWall.get(wid) || [];
+    const cuentas = entries.map(e => e.item);
+    const availableAccounts = cuentas.filter(c => c.disponible);
+    const cuposTotales = availableAccounts.reduce((acc, c) => acc + c.cupos_restantes, 0);
+    const singleService = entries[0]?.servicio || null;
+
+    result.set(wid, {
+      servicio: singleService,
+      cuentas_asociadas: cuentas,
+      total_cuentas_asociadas: cuentas.length,
+      cuentas_disponibles_count: availableAccounts.length,
+      cupos_totales_disponibles: cuposTotales,
+      tiene_multiples_cuentas: cuentas.length > 1
+    });
+  }
+
+  return result;
+}
+
+function formatWallpaperItem(w: any, accountsInfo?: WallpaperAccountsPublicInfo) {
   const id = w.cod_wallpaper || w.id;
   const isPremium = w.es_premium === 1 || w.es_premium === '1';
   // Exclusivo para wallpapers Premium: a los free no les corresponde regalo
   const hasReward = isPremium;
+  const cuentasAsociadas = isPremium ? (accountsInfo?.cuentas_asociadas || []) : [];
+  const totalCuentas = isPremium ? (accountsInfo?.total_cuentas_asociadas || 0) : 0;
+  const cuentasDisponibles = isPremium ? (accountsInfo?.cuentas_disponibles_count || 0) : 0;
+  const cuposTotales = isPremium ? (accountsInfo?.cupos_totales_disponibles || 0) : 0;
+  const tieneMultiples = isPremium ? Boolean(accountsInfo?.tiene_multiples_cuentas) : false;
+
+  const primaryService =
+    accountsInfo?.servicio ||
+    w.regalo_servicio ||
+    'Cuenta Premium de Regalo';
 
   return {
     ...w,
@@ -40,13 +151,32 @@ function formatWallpaperItem(w: any) {
     tags: typeof w.tags === 'string' && w.tags ? w.tags.split(',').map((t: string) => t.trim()) : (Array.isArray(w.tags) ? w.tags : []),
     url_imagen: `/api/wallpapers/${id}/image`,
     tiene_regalo: hasReward ? 1 : 0,
+    total_cuentas_asociadas: totalCuentas,
+    cuentas_disponibles_count: cuentasDisponibles,
+    cupos_totales_disponibles: cuposTotales,
+    tiene_multiples_cuentas: tieneMultiples,
+    cuentas_asociadas: cuentasAsociadas,
     regalo: hasReward ? {
       disponible: true,
-      servicio: w.regalo_servicio || 'Cuenta Premium de Regalo',
+      servicio: primaryService,
       icono: '🎁',
-      mensaje: '¡Este fondo premium incluye una cuenta de regalo al desbloquearlo!'
+      mensaje: '¡Este fondo premium incluye una cuenta de regalo al desbloquearlo!',
+      total_cuentas: totalCuentas,
+      cuentas_disponibles: cuentasDisponibles,
+      cupos_totales_disponibles: cuposTotales,
+      tiene_multiples_cuentas: tieneMultiples,
+      cuentas_asociadas: cuentasAsociadas
     } : null
   };
+}
+
+function formatWallpaperItems(db: ReturnType<typeof getDb>, items: any[]) {
+  const ids = items.map(w => Number(w.cod_wallpaper || w.id)).filter(n => Number.isInteger(n) && n > 0);
+  const accountsMap = fetchPublicAccountsByWallpaperIds(db, ids);
+  return items.map((w: any) => {
+    const id = Number(w.cod_wallpaper || w.id);
+    return formatWallpaperItem(w, accountsMap.get(id));
+  });
 }
 
 // 1. GET /api/wallpapers - Main catalog for Flutter
@@ -118,14 +248,28 @@ router.get('/', publicApiRateLimiter, (req: Request, res: Response) => {
         w.avg_profile_id,
         cr.categoria_nombre as regalo_servicio
       FROM wallpapers w
-      LEFT JOIN cuentas_regalo cr ON (cr.wallpaper_id = w.cod_wallpaper OR cr.id = w.cuenta_id)
+      LEFT JOIN cuentas_regalo cr ON cr.id = COALESCE(
+        w.cuenta_id,
+        (
+          SELECT cr2.id
+          FROM cuentas_regalo cr2
+          WHERE (
+            cr2.wallpaper_id = w.cod_wallpaper
+            OR cr2.id IN (SELECT cw.cuenta_id FROM cuentas_wallpapers cw WHERE cw.wallpaper_id = w.cod_wallpaper)
+          )
+          AND cr2.activo = 1
+          ORDER BY CASE WHEN cr2.estado = 'DISPONIBLE' THEN 0 ELSE 1 END, cr2.id DESC
+          LIMIT 1
+        )
+      )
       ${whereSql}
+      GROUP BY w.cod_wallpaper
       ORDER BY w.${orderBy}
       LIMIT ? OFFSET ?
     `).all(...params, limit, offset);
 
-    // Map items so Flutter client gets clean secure image endpoint and gift details
-    const formattedItems = items.map((w: any) => formatWallpaperItem(w));
+    // Map items so Flutter client gets clean secure image endpoint and multi-account gift metadata
+    const formattedItems = formatWallpaperItems(db, items);
 
     return res.json({
       codigo: 0,
@@ -228,7 +372,7 @@ router.get('/search', searchAndAiRateLimiter, (req: Request, res: Response) => {
       LIMIT ? OFFSET ?
     `).all(term, term, term, term, limit, offset);
 
-    const formattedItems = items.map(formatWallpaperItem);
+    const formattedItems = formatWallpaperItems(db, items);
 
     return res.json({
       codigo: 0,
@@ -275,7 +419,7 @@ router.get('/trending', publicApiRateLimiter, (req: Request, res: Response) => {
       LIMIT ?
     `).all(limit);
 
-    const formattedItems = items.map(formatWallpaperItem);
+    const formattedItems = formatWallpaperItems(db, items);
 
     return res.json({
       codigo: 0,
@@ -319,7 +463,7 @@ router.get('/latest', publicApiRateLimiter, (req: Request, res: Response) => {
       LIMIT ?
     `).all(limit);
 
-    const formattedItems = items.map(formatWallpaperItem);
+    const formattedItems = formatWallpaperItems(db, items);
 
     return res.json({
       codigo: 0,
@@ -418,7 +562,7 @@ router.get('/recommendations', publicApiRateLimiter, (req: Request, res: Respons
       items = [...items, ...filler];
     }
 
-    const formattedItems = items.map(formatWallpaperItem);
+    const formattedItems = formatWallpaperItems(db, items);
 
     return res.json({
       codigo: 0,
@@ -491,11 +635,13 @@ router.get('/:id(\\d+)', publicApiRateLimiter, (req: Request, res: Response) => 
       isFavorited = Boolean(fav);
     }
 
+    const [formattedWallpaper] = formatWallpaperItems(db, [wallpaper]);
+
     return res.json({
       codigo: 0,
       mensaje: 'Detalles del wallpaper obtenidos.',
       data: {
-        ...formatWallpaperItem(wallpaper),
+        ...formattedWallpaper,
         is_favorite: isFavorited
       }
     });
@@ -749,8 +895,8 @@ router.get('/user/favorites', publicApiRateLimiter, (req: Request, res: Response
       ORDER BY f.id DESC
     `).all(deviceId);
 
-    const formattedItems = items.map((w: any) => ({
-      ...formatWallpaperItem(w),
+    const formattedItems = formatWallpaperItems(db, items).map((w: any) => ({
+      ...w,
       is_favorite: true
     }));
 
@@ -790,6 +936,14 @@ async function handleGetAccountCredentials(req: Request, res: Response) {
       : parseInt((req.body.cod_wallpaper || req.body.wallpaper_id || req.body.id || req.query.cod_wallpaper || req.query.id || req.query.wallpaper_id) as string, 10);
     
     const categoriaSolicitada = (req.body.categoria || req.body.servicio || req.query.categoria || req.query.servicio || '') as string;
+    const rawCuentaId = req.body.cuenta_id ?? req.query.cuenta_id;
+    const cuentaSolicitadaId = rawCuentaId !== undefined && rawCuentaId !== null && rawCuentaId !== ''
+      ? parseInt(String(rawCuentaId), 10)
+      : NaN;
+    const rawCatId = req.body.categoria_cuenta_id ?? req.body.categoria_id ?? req.query.categoria_cuenta_id ?? req.query.categoria_id;
+    const categoriaSolicitadaId = rawCatId !== undefined && rawCatId !== null && rawCatId !== ''
+      ? parseInt(String(rawCatId), 10)
+      : NaN;
     const emailDest = (req.body.email_destinatario || req.body.email || req.body.correo || req.query.email || '') as string;
     const deviceId = getClientDeviceId(req) || 'flutter_' + getClientIpHash(req);
 
@@ -803,7 +957,20 @@ async function handleGetAccountCredentials(req: Request, res: Response) {
           cr.id as cuenta_directa_id,
           cr.categoria_nombre as cuenta_categoria
         FROM wallpapers w
-        LEFT JOIN cuentas_regalo cr ON (cr.wallpaper_id = w.cod_wallpaper OR cr.id = w.cuenta_id)
+        LEFT JOIN cuentas_regalo cr ON cr.id = COALESCE(
+          w.cuenta_id,
+          (
+            SELECT cr2.id
+            FROM cuentas_regalo cr2
+            WHERE (
+              cr2.wallpaper_id = w.cod_wallpaper
+              OR cr2.id IN (SELECT cw.cuenta_id FROM cuentas_wallpapers cw WHERE cw.wallpaper_id = w.cod_wallpaper)
+            )
+            AND cr2.activo = 1
+            ORDER BY CASE WHEN cr2.estado = 'DISPONIBLE' THEN 0 ELSE 1 END, cr2.id DESC
+            LIMIT 1
+          )
+        )
         WHERE w.cod_wallpaper = ? AND w.activo = 1
       `).get(wallpaperId) as any;
 
@@ -818,8 +985,69 @@ async function handleGetAccountCredentials(req: Request, res: Response) {
     // 2. Locate available reward account:
     let account: any = null;
 
-    // Priority A: If linked to wallpaper, look for account explicitly assigned to this wallpaper
-    if (wallpaper) {
+    // Priority A1: Specific account ID linked to this wallpaper (when user chose from multi-account list)
+    if (wallpaper && Number.isInteger(cuentaSolicitadaId) && cuentaSolicitadaId > 0) {
+      account = db.prepare(`
+        SELECT cr.*
+        FROM cuentas_regalo cr
+        WHERE cr.id = ?
+          AND (
+            cr.id IN (SELECT cuenta_id FROM cuentas_wallpapers WHERE wallpaper_id = ?)
+            OR cr.wallpaper_id = ?
+            OR cr.id = ?
+          )
+          AND cr.activo = 1
+          AND (cr.estado = 'DISPONIBLE' OR cr.estado IS NULL)
+          AND (cr.limite_entregas <= 0 OR cr.limite_entregas IS NULL OR cr.total_entregas < cr.limite_entregas)
+        LIMIT 1
+      `).get(cuentaSolicitadaId, wallpaper.cod_wallpaper, wallpaper.cod_wallpaper, wallpaper.cuenta_id || 0) as any;
+    }
+
+    // Priority A2: Specific service/category linked to this wallpaper (e.g. user picked Netflix vs Disney+)
+    if (!account && wallpaper && ((Number.isInteger(categoriaSolicitadaId) && categoriaSolicitadaId > 0) || categoriaSolicitada.trim() !== '')) {
+      if (Number.isInteger(categoriaSolicitadaId) && categoriaSolicitadaId > 0) {
+        account = db.prepare(`
+          SELECT cr.*
+          FROM cuentas_regalo cr
+          WHERE (
+            cr.id IN (SELECT cuenta_id FROM cuentas_wallpapers WHERE wallpaper_id = ?)
+            OR cr.wallpaper_id = ?
+            OR cr.id = ?
+          )
+          AND cr.categoria_cuenta_id = ?
+          AND cr.activo = 1
+          AND (cr.estado = 'DISPONIBLE' OR cr.estado IS NULL)
+          AND (cr.limite_entregas <= 0 OR cr.limite_entregas IS NULL OR cr.total_entregas < cr.limite_entregas)
+          ORDER BY RANDOM()
+          LIMIT 1
+        `).get(wallpaper.cod_wallpaper, wallpaper.cod_wallpaper, wallpaper.cuenta_id || 0, categoriaSolicitadaId) as any;
+      } else {
+        account = db.prepare(`
+          SELECT cr.*
+          FROM cuentas_regalo cr
+          WHERE (
+            cr.id IN (SELECT cuenta_id FROM cuentas_wallpapers WHERE wallpaper_id = ?)
+            OR cr.wallpaper_id = ?
+            OR cr.id = ?
+          )
+          AND (LOWER(cr.categoria_nombre) = LOWER(?) OR LOWER(cr.categoria_nombre) LIKE LOWER(?))
+          AND cr.activo = 1
+          AND (cr.estado = 'DISPONIBLE' OR cr.estado IS NULL)
+          AND (cr.limite_entregas <= 0 OR cr.limite_entregas IS NULL OR cr.total_entregas < cr.limite_entregas)
+          ORDER BY RANDOM()
+          LIMIT 1
+        `).get(
+          wallpaper.cod_wallpaper,
+          wallpaper.cod_wallpaper,
+          wallpaper.cuenta_id || 0,
+          categoriaSolicitada.trim(),
+          `%${categoriaSolicitada.trim()}%`
+        ) as any;
+      }
+    }
+
+    // Priority A3: Any random available account explicitly linked to this wallpaper
+    if (!account && wallpaper) {
       account = db.prepare(`
         SELECT cr.*
         FROM cuentas_regalo cr
@@ -939,6 +1167,10 @@ async function handleGetAccountCredentials(req: Request, res: Response) {
         agotada: hasReachedLimit
       };
 
+      const remainingSummary = wallpaper
+        ? fetchPublicAccountsByWallpaperIds(db, [wallpaper.cod_wallpaper]).get(wallpaper.cod_wallpaper)
+        : undefined;
+
       return res.status(200).json({
         codigo: 0,
         mensaje: '¡Cuenta obtenida con éxito!',
@@ -959,6 +1191,8 @@ async function handleGetAccountCredentials(req: Request, res: Response) {
         data: {
           entregado: true,
           cuenta: formattedAccount,
+          cuentas_restantes_wallpaper: remainingSummary?.cuentas_disponibles_count ?? 0,
+          cupos_restantes_wallpaper: remainingSummary?.cupos_totales_disponibles ?? 0,
           wallpaper: wallpaper ? {
             cod_wallpaper: wallpaper.cod_wallpaper,
             nombre: wallpaper.nombre,
@@ -1038,7 +1272,20 @@ router.get('/:id/premio', publicApiRateLimiter, (req: Request, res: Response) =>
         w.cod_wallpaper, w.nombre, w.es_premium, w.tiene_regalo, w.cuenta_id,
         cr.categoria_nombre, cr.estado
       FROM wallpapers w
-      LEFT JOIN cuentas_regalo cr ON (cr.wallpaper_id = w.cod_wallpaper OR cr.id = w.cuenta_id)
+      LEFT JOIN cuentas_regalo cr ON cr.id = COALESCE(
+        w.cuenta_id,
+        (
+          SELECT cr2.id
+          FROM cuentas_regalo cr2
+          WHERE (
+            cr2.wallpaper_id = w.cod_wallpaper
+            OR cr2.id IN (SELECT cw.cuenta_id FROM cuentas_wallpapers cw WHERE cw.wallpaper_id = w.cod_wallpaper)
+          )
+          AND cr2.activo = 1
+          ORDER BY CASE WHEN cr2.estado = 'DISPONIBLE' THEN 0 ELSE 1 END, cr2.id DESC
+          LIMIT 1
+        )
+      )
       WHERE w.cod_wallpaper = ? AND w.activo = 1
     `).get(id) as any;
 
@@ -1068,6 +1315,8 @@ router.get('/:id/premio', publicApiRateLimiter, (req: Request, res: Response) =>
         AND (cr.limite_entregas <= 0 OR cr.limite_entregas IS NULL OR cr.total_entregas < cr.limite_entregas)
     `).get() as any)?.count || 0;
 
+    const wallAccountsInfo = fetchPublicAccountsByWallpaperIds(db, [wallpaper.cod_wallpaper]).get(wallpaper.cod_wallpaper);
+
     return res.json({
       codigo: 0,
       mensaje: 'Información de premio obtenida.',
@@ -1076,8 +1325,16 @@ router.get('/:id/premio', publicApiRateLimiter, (req: Request, res: Response) =>
         wallpaper_nombre: wallpaper.nombre,
         es_premium: wallpaper.es_premium === 1,
         tiene_regalo: true,
-        servicio_sugerido: wallpaper.categoria_nombre || 'Cuenta Premium (Streaming / Gaming)',
-        stock_disponible: availableCount > 0
+        servicio_sugerido:
+          wallAccountsInfo?.servicio ||
+          wallpaper.categoria_nombre ||
+          'Cuenta Premium (Streaming / Gaming)',
+        stock_disponible: (wallAccountsInfo?.cuentas_disponibles_count ?? 0) > 0 || availableCount > 0,
+        total_cuentas_asociadas: wallAccountsInfo?.total_cuentas_asociadas ?? 0,
+        cuentas_disponibles_count: wallAccountsInfo?.cuentas_disponibles_count ?? 0,
+        cupos_totales_disponibles: wallAccountsInfo?.cupos_totales_disponibles ?? 0,
+        tiene_multiples_cuentas: wallAccountsInfo?.tiene_multiples_cuentas ?? false,
+        cuentas_asociadas: wallAccountsInfo?.cuentas_asociadas ?? []
       }
     });
   } catch (err: any) {

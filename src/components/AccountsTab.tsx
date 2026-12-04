@@ -32,8 +32,10 @@ import {
   ChevronRight,
   Clock,
   Save,
-  Users
+  Users,
+  FileJson
 } from 'lucide-react';
+import { AccountBatchModal, PremiumWallpaperPicker } from './accounts/AccountBatchModal';
 
 export interface AccountCategory {
   id: number;
@@ -152,7 +154,11 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
   const [visiblePasswords, setVisiblePasswords] = useState<{ [id: number]: boolean }>({});
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
-  // Account Modal (Create / Edit)
+  // Batch Registration Modal (Multi-account Manual + JSON Import)
+  const [showBatchModal, setShowBatchModal] = useState(false);
+  const [batchModalMode, setBatchModalMode] = useState<'manual' | 'json'>('manual');
+
+  // Account Modal (Single Edit)
   const [showAccountModal, setShowAccountModal] = useState(false);
   const [editingAccountId, setEditingAccountId] = useState<number | null>(null);
   const [accCategory, setAccCategory] = useState<number | ''>('');
@@ -396,25 +402,19 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
     if (subTab === 'deliveries') loadDeliveries();
   }, [subTab, catFilter, statusFilter, searchQuery]);
 
-  // Account creation / editing
+  // Account creation (Multi-account / JSON Batch) & editing (Single)
   const openNewAccountModal = () => {
     loadPremiumWallpapers();
-    setEditingAccountId(null);
-    setAccCategory(categories[0]?.id || '');
-    setAccEmail('');
-    setAccPassword('');
-    setAccPin('');
-    setAccNotas('');
-    setAccWallpaperId('');
-    setAccWallpaperIds([]);
-    setAccWallpaperSearch('');
-    setAccLimiteEntregas(1);
-    setAccResetEntregas(false);
-    setAccExistingTotalEntregas(0);
-    setAccEstado('DISPONIBLE');
-    setAccSyncTelegram(true);
-    setAccError('');
-    setShowAccountModal(true);
+    if (categories.length === 0) loadCategories();
+    setBatchModalMode('manual');
+    setShowBatchModal(true);
+  };
+
+  const openJsonBatchModal = () => {
+    loadPremiumWallpapers();
+    if (categories.length === 0) loadCategories();
+    setBatchModalMode('json');
+    setShowBatchModal(true);
   };
 
   const openEditAccountModal = (acc: AccountItem) => {
@@ -923,7 +923,7 @@ void mostrarAnuncioYReclamarAutomaticamente({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {isSuperAdmin && ((stats?.totalAccounts ?? 0) > 0 || categories.length > 0) && (
             <button
               onClick={requestResetAllData}
@@ -936,11 +936,20 @@ void mostrarAnuncioYReclamarAutomaticamente({
           )}
 
           <button
+            onClick={openJsonBatchModal}
+            className="px-3.5 py-2.5 bg-slate-900 hover:bg-slate-800 text-indigo-300 border border-indigo-500/35 hover:border-indigo-400/60 font-semibold rounded-xl text-xs flex items-center gap-2 transition active:scale-95 cursor-pointer"
+            title="Cargar varias cuentas pegando o subiendo un archivo JSON"
+          >
+            <FileJson className="w-4 h-4 text-indigo-400" />
+            <span>Importar JSON</span>
+          </button>
+
+          <button
             onClick={openNewAccountModal}
             className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-xl text-xs flex items-center gap-2 shadow-md shadow-indigo-600/20 transition active:scale-95 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            <span>Registrar Nueva Cuenta</span>
+            <span>Registrar Cuentas</span>
           </button>
         </div>
       </div>
@@ -1132,12 +1141,20 @@ void mostrarAnuncioYReclamarAutomaticamente({
               <p className="text-slate-400 text-xs max-w-md mx-auto mt-1 mb-4">
                 Comienza registrando cuentas de regalo para premiar a los usuarios que desbloqueen wallpapers premium.
               </p>
-              <button
-                onClick={openNewAccountModal}
-                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-xl text-xs inline-flex items-center gap-2 shadow-sm shadow-indigo-600/20 cursor-pointer"
-              >
-                <Plus className="w-4 h-4" /> Registrar Primera Cuenta
-              </button>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <button
+                  onClick={openNewAccountModal}
+                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-xl text-xs inline-flex items-center gap-2 shadow-sm shadow-indigo-600/20 cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" /> Registrar Cuentas
+                </button>
+                <button
+                  onClick={openJsonBatchModal}
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-indigo-300 border border-indigo-500/30 font-semibold rounded-xl text-xs inline-flex items-center gap-2 cursor-pointer"
+                >
+                  <FileJson className="w-4 h-4" /> Importar JSON
+                </button>
+              </div>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
@@ -2091,137 +2108,14 @@ void mostrarAnuncioYReclamarAutomaticamente({
                 )}
               </div>
 
-              {/* 2. Asociación N a N con Wallpapers Premium */}
-              <div className="p-3.5 bg-slate-950/70 border border-slate-800 rounded-2xl space-y-3">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                    <Gift className="w-3.5 h-3.5 text-indigo-400" />
-                    <span>Asociar a Wallpapers Premium (Relación N : M)</span>
-                  </label>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-300 border border-indigo-500/20">
-                    {accWallpaperIds.length === 0 ? 'General (Todos)' : `${accWallpaperIds.length} seleccionados`}
-                  </span>
-                </div>
-
-                <p className="text-[11px] text-slate-400 leading-relaxed">
-                  Una cuenta puede asociarse a N wallpapers, y un wallpaper puede tener N cuentas asociadas. Cuando el usuario en Flutter vea el anuncio, se elegirá una cuenta asociada de forma <strong>aleatoria</strong>.
-                </p>
-
-                {/* Option 1: Wildcard / General for all premium wallpapers */}
-                <label className="flex items-center gap-2 p-2.5 bg-slate-900 border border-slate-800 rounded-xl cursor-pointer hover:border-slate-700 transition">
-                  <input
-                    type="checkbox"
-                    checked={accWallpaperIds.length === 0}
-                    onChange={e => {
-                      if (e.target.checked) {
-                        setAccWallpaperIds([]);
-                      }
-                    }}
-                    className="w-4 h-4 rounded border-slate-700 text-indigo-600 focus:ring-indigo-500"
-                  />
-                  <div className="text-xs">
-                    <span className="font-semibold text-white block">Disponible para cualquier Wallpaper Premium (General)</span>
-                    <span className="text-[10px] text-slate-400 block">
-                      Cualquier usuario que desbloquee cualquier wallpaper premium podrá recibir esta cuenta de forma aleatoria.
-                    </span>
-                  </div>
-                </label>
-
-                {/* Option 2: Select specific wallpapers */}
-                {premiumWallpapers.length > 0 && (
-                  <div className="space-y-2 pt-2 border-t border-slate-800/80">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="relative flex-1">
-                        <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                        <input
-                          type="text"
-                          placeholder="Buscar wallpaper premium por nombre..."
-                          value={accWallpaperSearch}
-                          onChange={e => setAccWallpaperSearch(e.target.value)}
-                          className="w-full bg-slate-900 border border-slate-800 rounded-xl pl-8 pr-3 py-1.5 text-xs text-white placeholder-slate-500 outline-none focus:border-indigo-500"
-                        />
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const allIds = premiumWallpapers.map(w => w.cod_wallpaper);
-                          setAccWallpaperIds(allIds);
-                        }}
-                        className="px-2 py-1 text-[10px] font-semibold bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800 rounded-lg transition"
-                      >
-                        Todos
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setAccWallpaperIds([])}
-                        className="px-2 py-1 text-[10px] font-semibold bg-slate-900 hover:bg-slate-800 text-slate-400 border border-slate-800 rounded-lg transition"
-                      >
-                        Limpiar
-                      </button>
-                    </div>
-
-                    <div className="max-h-48 overflow-y-auto space-y-1.5 pr-1 custom-scrollbar">
-                      {premiumWallpapers
-                        .filter(w => !accWallpaperSearch || w.nombre.toLowerCase().includes(accWallpaperSearch.toLowerCase()))
-                        .map(w => {
-                          const isChecked = accWallpaperIds.includes(w.cod_wallpaper);
-                          return (
-                            <label
-                              key={w.cod_wallpaper}
-                              className={`flex items-center justify-between p-2 rounded-xl border text-xs cursor-pointer transition ${
-                                isChecked
-                                  ? 'bg-indigo-950/30 border-indigo-500/40 text-white'
-                                  : 'bg-slate-900/60 border-slate-800/80 text-slate-300 hover:bg-slate-900'
-                              }`}
-                            >
-                              <div className="flex items-center gap-2.5 truncate">
-                                <input
-                                  type="checkbox"
-                                  checked={isChecked}
-                                  onChange={e => {
-                                    if (e.target.checked) {
-                                      setAccWallpaperIds([...accWallpaperIds, w.cod_wallpaper]);
-                                    } else {
-                                      setAccWallpaperIds(accWallpaperIds.filter(id => id !== w.cod_wallpaper));
-                                    }
-                                  }}
-                                  className="w-3.5 h-3.5 rounded border-slate-700 text-indigo-600 focus:ring-indigo-500"
-                                />
-                                {w.url_imagen ? (
-                                  <img
-                                    src={w.url_imagen.includes('?') ? `${w.url_imagen}&t=${encodeURIComponent(w.creado_en || '')}` : `${w.url_imagen}?t=${encodeURIComponent(w.creado_en || '')}`}
-                                    alt={w.nombre}
-                                    className="w-7 h-7 rounded-lg object-cover border border-slate-800"
-                                  />
-                                ) : (
-                                  <div className="w-7 h-7 rounded-lg bg-indigo-950/50 flex items-center justify-center text-indigo-400 font-bold text-[10px]">
-                                    💎
-                                  </div>
-                                )}
-                                <div className="truncate">
-                                  <span className="font-semibold block truncate">{w.nombre}</span>
-                                  <span className="text-[10px] text-slate-500 block">
-                                    {w.categoria || 'Sin categoría'} • #{w.cod_wallpaper}
-                                  </span>
-                                </div>
-                              </div>
-                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-indigo-600/30 text-indigo-300 shrink-0">
-                                💎 Premium
-                              </span>
-                            </label>
-                          );
-                        })}
-                    </div>
-                  </div>
-                )}
-
-                {premiumWallpapers.length === 0 && (
-                  <p className="text-[11px] text-indigo-300/90 mt-1 flex items-center gap-1.5">
-                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-400" />
-                    <span>No hay wallpapers Premium registrados aún. Los wallpapers gratuitos no admiten regalos. Puedes crear uno y marcarlo como Premium para asociarlo aquí.</span>
-                  </p>
-                )}
-              </div>
+              {/* 2. Asociación N a N con Wallpapers Premium (con filtro por categoría) */}
+              <PremiumWallpaperPicker
+                premiumWallpapers={premiumWallpapers}
+                selectedIds={accWallpaperIds}
+                onChange={setAccWallpaperIds}
+                label="Asociar a Wallpapers Premium (Relación N : M)"
+                helperText="Filtra por categoría de wallpaper y selecciona uno, varios o todos los disponibles. Si no marcas ninguno, la cuenta quedará disponible para cualquier wallpaper Premium (General)."
+              />
 
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1">
@@ -2735,6 +2629,25 @@ void mostrarAnuncioYReclamarAutomaticamente({
             </div>
           </div>
         </div>
+      )}
+
+      {/* MULTI-ACCOUNT & JSON BATCH REGISTRATION MODAL */}
+      {showBatchModal && (
+        <AccountBatchModal
+          initialMode={batchModalMode}
+          categories={categories}
+          premiumWallpapers={premiumWallpapers}
+          authHeaders={authHeaders}
+          tgChatTitle={tgAccountsConfig?.chat_title}
+          onClose={() => setShowBatchModal(false)}
+          onSuccess={() => {
+            setShowBatchModal(false);
+            loadAccounts();
+            loadStats();
+            loadCategories();
+          }}
+          showToast={showToast}
+        />
       )}
     </div>
   );

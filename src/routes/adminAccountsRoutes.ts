@@ -605,27 +605,510 @@ router.get('/', requireAdminAuth, (req: AuthenticatedRequest, res: Response) => 
   }
 });
 
-// List premium wallpapers available for linking
+// Helper: checks if a wallpaper already has active accounts from a specific service/category
+function getWallpaperExistingService(
+  db: ReturnType<typeof getDb>,
+  wallpaperId: number,
+  excludeAccountId?: number
+): { categoria_cuenta_id: number; servicio: string } | null {
+  const params: any[] = [wallpaperId, wallpaperId, wallpaperId];
+  let excludeSql = '';
+  if (excludeAccountId && Number.isInteger(excludeAccountId) && excludeAccountId > 0) {
+    excludeSql = 'AND cr.id != ?';
+    params.push(excludeAccountId);
+  }
+  const row = db.prepare(`
+    SELECT
+      cr.categoria_cuenta_id,
+      COALESCE(cc.nombre, cr.categoria_nombre, 'Servicio') AS servicio
+    FROM (
+      SELECT cw.cuenta_id AS cuenta_id FROM cuentas_wallpapers cw WHERE cw.wallpaper_id = ?
+      UNION
+      SELECT cr_dir.id AS cuenta_id FROM cuentas_regalo cr_dir WHERE cr_dir.wallpaper_id = ?
+      UNION
+      SELECT w_dir.cuenta_id AS cuenta_id FROM wallpapers w_dir WHERE w_dir.cod_wallpaper = ? AND w_dir.cuenta_id IS NOT NULL
+    ) link
+    JOIN cuentas_regalo cr ON cr.id = link.cuenta_id AND cr.activo = 1
+    LEFT JOIN categorias_cuentas cc ON cc.id = cr.categoria_cuenta_id
+    WHERE cr.categoria_cuenta_id IS NOT NULL
+      ${excludeSql}
+    LIMIT 1
+  `).get(...params) as { categoria_cuenta_id: number; servicio: string } | undefined;
+
+  return row || null;
+}
+
+// List premium wallpapers available for linking (with category and current linked service metadata)
 router.get('/premium-wallpapers', requireAdminAuth, (req: AuthenticatedRequest, res: Response) => {
   try {
     const db = getDb();
     const rows = db.prepare(`
       SELECT 
-        cod_wallpaper,
-        nombre,
-        categoria,
-        url_imagen,
-        es_premium,
-        cuenta_id,
-        tiene_regalo
-      FROM wallpapers
-      WHERE es_premium = 1 AND activo = 1
-      ORDER BY nombre ASC
-    `).all();
+        w.cod_wallpaper,
+        w.nombre,
+        w.categoria,
+        w.url_imagen,
+        w.es_premium,
+        w.cuenta_id,
+        w.tiene_regalo,
+        w.creado_en
+      FROM wallpapers w
+      WHERE w.es_premium = 1 AND w.activo = 1
+      ORDER BY w.categoria ASC, w.nombre ASC
+    `).all() as any[];
 
-    return res.json({ codigo: 0, data: rows });
+    const enriched = rows.map(w => {
+      const existingSvc = getWallpaperExistingService(db, w.cod_wallpaper);
+      const countRow = db.prepare(`
+        SELECT COUNT(DISTINCT cr.id) AS total
+        FROM (
+          SELECT cw.cuenta_id AS cuenta_id FROM cuentas_wallpapers cw WHERE cw.wallpaper_id = ?
+          UNION
+          SELECT cr_dir.id AS cuenta_id FROM cuentas_regalo cr_dir WHERE cr_dir.wallpaper_id = ?
+          UNION
+          SELECT w_dir.cuenta_id AS cuenta_id FROM wallpapers w_dir WHERE w_dir.cod_wallpaper = ? AND w_dir.cuenta_id IS NOT NULL
+        ) link
+        JOIN cuentas_regalo cr ON cr.id = link.cuenta_id AND cr.activo = 1
+      `).get(w.cod_wallpaper, w.cod_wallpaper, w.cod_wallpaper) as { total: number };
+
+      return {
+        ...w,
+        servicio_actual_id: existingSvc?.categoria_cuenta_id || null,
+        servicio_actual_nombre: existingSvc?.servicio || null,
+        cuentas_asociadas_count: countRow?.total || 0
+      };
+    });
+
+    return res.json({ codigo: 0, data: enriched });
   } catch (err: any) {
     return res.status(500).json({ codigo: 1, mensaje: 'Error al obtener wallpapers premium: ' + err.message });
+  }
+});
+
+// ==============================================================================
+// 3.1 BULK CREATE ACCOUNTS (MANUAL MULTI-ROW OR JSON BATCH)
+// ==============================================================================
+router.post('/bulk', requireAdminAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const {
+      categoria_cuenta_id,
+      accounts,
+      default_wallpaper_ids,
+      estado,
+      sync_telegram
+    } = req.body || {};
+
+    if (!Array.isArray(accounts) || accounts.length === 0) {
+      return res.status(400).json({
+        codigo: 1,
+        mensaje: 'Debes enviar al menos una cuenta en el arreglo "accounts".'
+      });
+    }
+
+    if (accounts.length > 100) {
+      return res.status(400).json({
+        codigo: 1,
+        mensaje: 'Máximo 100 cuentas por lote para proteger el rendimiento del servidor.'
+      });
+    }
+
+    const db = getDb();
+    const allCategories = db.prepare('SELECT id, nombre, chat_id, message_thread_id FROM categorias_cuentas WHERE activo = 1').all() as Array<{
+      id: number;
+      nombre: string;
+      chat_id: string;
+      message_thread_id: number;
+    }>;
+    const catById = new Map(allCategories.map(c => [Number(c.id), c]));
+    const catByName = new Map(allCategories.map(c => [c.nombre.trim().toLowerCase(), c]));
+
+    const globalCatId = categoria_cuenta_id ? parseInt(String(categoria_cuenta_id), 10) : null;
+    const globalCat = globalCatId ? catById.get(globalCatId) : undefined;
+
+    if (globalCatId && !globalCat) {
+      return res.status(404).json({
+        codigo: 1,
+        mensaje: 'La categoría de cuenta seleccionada no existe.'
+      });
+    }
+
+    const parseWallpaperIdList = (raw: unknown): number[] => {
+      if (!Array.isArray(raw)) return [];
+      const unique: number[] = [];
+      for (const v of raw) {
+        const num = parseInt(String(v), 10);
+        if (Number.isInteger(num) && num > 0 && !unique.includes(num)) {
+          unique.push(num);
+        }
+      }
+      return unique;
+    };
+
+    const globalWallpaperIds = parseWallpaperIdList(default_wallpaper_ids);
+
+    // Pre-fetch all premium wallpapers for O(1) validation
+    const premiumWallRows = db
+      .prepare('SELECT cod_wallpaper, nombre, es_premium FROM wallpapers WHERE activo = 1')
+      .all() as Array<{ cod_wallpaper: number; nombre: string; es_premium: number }>;
+    const wallById = new Map(premiumWallRows.map(w => [Number(w.cod_wallpaper), w]));
+
+    const validStates = new Set(['DISPONIBLE', 'ENTREGADA', 'AGOTADA', 'RESERVADA']);
+    const globalEstado = typeof estado === 'string' && validStates.has(estado.trim().toUpperCase())
+      ? estado.trim().toUpperCase()
+      : 'DISPONIBLE';
+
+    interface NormalizedAccountInput {
+      index: number;
+      cat: { id: number; nombre: string; chat_id: string; message_thread_id: number };
+      correo: string;
+      password: string;
+      pin: string;
+      notas: string;
+      limite_entregas: number;
+      estado: string;
+      wallpaperIds: number[];
+      wallpaperSummary: string;
+    }
+
+    const normalizedItems: NormalizedAccountInput[] = [];
+    const validationErrors: Array<{ index: number; correo: string; error: string }> = [];
+
+    for (let i = 0; i < accounts.length; i++) {
+      const raw = accounts[i] || {};
+      const correo = String(raw.correo ?? raw.usuario ?? raw.email ?? '').trim();
+      const password = String(raw.password ?? raw.contrasena ?? raw.contraseña ?? raw.clave ?? '').trim();
+      const pin = String(raw.pin ?? '').trim().slice(0, 64);
+      const notas = String(raw.notas ?? raw.nota ?? '').trim().slice(0, 1000);
+      const rawLimit = raw.limite_entregas ?? raw.limite ?? raw.cupo ?? 1;
+      const parsedLimit = parseInt(String(rawLimit), 10);
+      const limiteEntregas = Number.isInteger(parsedLimit) && parsedLimit >= 1 ? Math.min(10000, parsedLimit) : 1;
+
+      if (!correo) {
+        validationErrors.push({ index: i, correo: '', error: `Fila #${i + 1}: falta correo / usuario.` });
+        continue;
+      }
+      if (!password) {
+        validationErrors.push({ index: i, correo, error: `Fila #${i + 1} (${correo}): falta contraseña.` });
+        continue;
+      }
+
+      // Resolve category per item or fallback to global category
+      let itemCat = globalCat;
+      if (raw.categoria_cuenta_id) {
+        itemCat = catById.get(parseInt(String(raw.categoria_cuenta_id), 10));
+      } else if (typeof raw.categoria === 'string' && raw.categoria.trim()) {
+        itemCat = catByName.get(raw.categoria.trim().toLowerCase()) || globalCat;
+      }
+
+      if (!itemCat) {
+        validationErrors.push({
+          index: i,
+          correo,
+          error: `Fila #${i + 1} (${correo}): selecciona una categoría de cuenta válida.`
+        });
+        continue;
+      }
+
+      const itemWallpaperIds = Array.isArray(raw.wallpaper_ids)
+        ? parseWallpaperIdList(raw.wallpaper_ids)
+        : globalWallpaperIds;
+
+      const invalidWall = itemWallpaperIds.find(wid => {
+        const w = wallById.get(wid);
+        return !w || !w.es_premium;
+      });
+      if (invalidWall !== undefined) {
+        const w = wallById.get(invalidWall);
+        validationErrors.push({
+          index: i,
+          correo,
+          error: w
+            ? `Fila #${i + 1}: el wallpaper "${w.nombre}" no es Premium.`
+            : `Fila #${i + 1}: el wallpaper #${invalidWall} no existe o está inactivo.`
+        });
+        continue;
+      }
+
+      // Enforce single service per wallpaper (against existing DB links and earlier rows in this batch)
+      let serviceConflictMsg = '';
+      for (const wid of itemWallpaperIds) {
+        const existingSvc = getWallpaperExistingService(db, wid);
+        if (existingSvc && Number(existingSvc.categoria_cuenta_id) !== Number(itemCat.id)) {
+          const w = wallById.get(wid);
+          serviceConflictMsg = `Fila #${i + 1}: el wallpaper "${w?.nombre || '#' + wid}" ya tiene cuentas del servicio ${existingSvc.servicio}. Un wallpaper solo puede tener un único servicio asociado.`;
+          break;
+        }
+        const batchConflict = normalizedItems.find(
+          prev => prev.wallpaperIds.includes(wid) && Number(prev.cat.id) !== Number(itemCat.id)
+        );
+        if (batchConflict) {
+          const w = wallById.get(wid);
+          serviceConflictMsg = `Fila #${i + 1}: no puedes mezclar ${itemCat.nombre} y ${batchConflict.cat.nombre} en el mismo wallpaper "${w?.nombre || '#' + wid}". Un wallpaper solo puede tener un servicio.`;
+          break;
+        }
+      }
+      if (serviceConflictMsg) {
+        validationErrors.push({ index: i, correo, error: serviceConflictMsg });
+        continue;
+      }
+
+      const wallNames = itemWallpaperIds.map(wid => wallById.get(wid)?.nombre || '').filter(Boolean);
+      const wallpaperSummary = wallNames.length > 1
+        ? `${wallNames[0]} (+${wallNames.length - 1} wallpapers)`
+        : (wallNames[0] || '');
+
+      const itemEstado = typeof raw.estado === 'string' && validStates.has(raw.estado.trim().toUpperCase())
+        ? raw.estado.trim().toUpperCase()
+        : globalEstado;
+
+      normalizedItems.push({
+        index: i,
+        cat: itemCat,
+        correo: correo.slice(0, 255),
+        password: password.slice(0, 255),
+        pin,
+        notas,
+        limite_entregas: limiteEntregas,
+        estado: itemEstado,
+        wallpaperIds: itemWallpaperIds,
+        wallpaperSummary
+      });
+    }
+
+    if (normalizedItems.length === 0) {
+      return res.status(400).json({
+        codigo: 1,
+        mensaje: validationErrors[0]?.error || 'Ninguna cuenta válida para registrar.',
+        errors: validationErrors
+      });
+    }
+
+    const createdAccounts: any[] = [];
+    const insertAccountStmt = db.prepare(`
+      INSERT INTO cuentas_regalo (
+        categoria_cuenta_id, categoria_nombre, correo, password, pin,
+        notas, wallpaper_id, estado, creado_por, telegram_message_id,
+        telegram_chat_id, telegram_thread_id, limite_entregas, total_entregas, activo
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, 0, 1)
+    `);
+    const insertCwStmt = db.prepare('INSERT OR IGNORE INTO cuentas_wallpapers (cuenta_id, wallpaper_id) VALUES (?, ?)');
+    const markWallGiftStmt = db.prepare('UPDATE wallpapers SET tiene_regalo = 1 WHERE cod_wallpaper = ?');
+    const setWallPrimaryAccStmt = db.prepare('UPDATE wallpapers SET cuenta_id = ? WHERE cod_wallpaper = ? AND cuenta_id IS NULL');
+
+    const adminUser = req.admin?.usuario || 'admin';
+
+    db.transaction(() => {
+      for (const item of normalizedItems) {
+        const tgConf = getTelegramAccountsConfig(item.cat.chat_id);
+        const targetChatId = item.cat.chat_id || tgConf.chatId || '';
+
+        const resInsert = insertAccountStmt.run(
+          item.cat.id,
+          item.cat.nombre,
+          item.correo,
+          item.password,
+          item.pin,
+          item.notas,
+          item.wallpaperIds[0] || null,
+          item.estado,
+          adminUser,
+          targetChatId,
+          item.cat.message_thread_id || 0,
+          item.limite_entregas
+        );
+
+        const newId = Number(resInsert.lastInsertRowid);
+        for (const wid of item.wallpaperIds) {
+          insertCwStmt.run(newId, wid);
+          markWallGiftStmt.run(wid);
+          setWallPrimaryAccStmt.run(newId, wid);
+        }
+
+        createdAccounts.push({
+          id: newId,
+          categoria_cuenta_id: item.cat.id,
+          categoria_nombre: item.cat.nombre,
+          correo: item.correo,
+          pin: item.pin,
+          notas: item.notas,
+          limite_entregas: item.limite_entregas,
+          estado: item.estado,
+          wallpaper_ids: item.wallpaperIds,
+          _tg: {
+            cat: item.cat,
+            password: item.password,
+            wallpaperSummary: item.wallpaperSummary,
+            targetChatId
+          }
+        });
+      }
+    })();
+
+    // Best-effort publish to Telegram topic when configured (never loses DB records on Telegram rate limits)
+    let telegramPublished = 0;
+    const telegramWarnings: string[] = [];
+    const shouldSyncTelegram = sync_telegram !== false;
+
+    if (shouldSyncTelegram) {
+      const updateTgMsgStmt = db.prepare('UPDATE cuentas_regalo SET telegram_message_id = ? WHERE id = ?');
+      for (const acc of createdAccounts) {
+        const tgInfo = acc._tg;
+        const tgConf = getTelegramAccountsConfig(tgInfo.cat.chat_id);
+        if (
+          tgConf.token &&
+          tgConf.token !== '123456789:ABCdefGHIjklMNOpqrsTUVwxyz_SAMPLE_TOKEN' &&
+          tgInfo.targetChatId
+        ) {
+          try {
+            const pubRes = await publishAccountToTelegramTopic({
+              accountId: acc.id,
+              categoriaNombre: acc.categoria_nombre,
+              correo: acc.correo,
+              password: tgInfo.password,
+              pin: acc.pin,
+              notas: acc.notas,
+              limiteEntregas: acc.limite_entregas,
+              wallpaperNombre: tgInfo.wallpaperSummary,
+              creadoPor: adminUser,
+              customChatId: tgInfo.targetChatId,
+              messageThreadId: tgInfo.cat.message_thread_id ? Number(tgInfo.cat.message_thread_id) : undefined
+            });
+            if (pubRes.success && pubRes.messageId) {
+              updateTgMsgStmt.run(String(pubRes.messageId), acc.id);
+              acc.telegram_message_id = String(pubRes.messageId);
+              telegramPublished++;
+            } else if (pubRes.error) {
+              telegramWarnings.push(`${acc.correo}: ${pubRes.error}`);
+            }
+          } catch (tgErr: any) {
+            telegramWarnings.push(`${acc.correo}: ${tgErr?.message || 'Error Telegram'}`);
+          }
+        }
+        delete acc._tg;
+      }
+    } else {
+      for (const acc of createdAccounts) {
+        delete acc._tg;
+      }
+    }
+
+    // Audit log
+    db.prepare(`
+      INSERT INTO auditoria (accion, usuario, ip, detalles)
+      VALUES ('CREAR_CUENTAS_LOTE', ?, ?, ?)
+    `).run(
+      adminUser,
+      req.ip || '127.0.0.1',
+      `Registradas ${createdAccounts.length} cuenta(s) en lote (${validationErrors.length} omitidas, ${telegramPublished} publicadas en Telegram)`
+    );
+
+    return res.status(201).json({
+      codigo: 0,
+      mensaje: `Se registraron ${createdAccounts.length} cuenta(s) correctamente${validationErrors.length > 0 ? ` (${validationErrors.length} fila(s) omitidas)` : ''}.`,
+      data: {
+        created: createdAccounts,
+        createdCount: createdAccounts.length,
+        skippedCount: validationErrors.length,
+        errors: validationErrors,
+        telegramPublished,
+        telegramWarnings
+      }
+    });
+  } catch (err: any) {
+    console.error('[AdminAccounts] Error en POST /bulk:', err);
+    return res.status(500).json({ codigo: 1, mensaje: 'Error al registrar cuentas en lote: ' + err.message });
+  }
+});
+
+// ==============================================================================
+// 3.2 BULK ASSIGN WALLPAPERS TO EXISTING ACCOUNTS
+// ==============================================================================
+router.post('/bulk-assign-wallpapers', requireAdminAuth, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { account_ids, wallpaper_ids, mode } = req.body || {};
+    if (!Array.isArray(account_ids) || account_ids.length === 0) {
+      return res.status(400).json({ codigo: 1, mensaje: 'Debes indicar al menos una cuenta en account_ids.' });
+    }
+    if (!Array.isArray(wallpaper_ids)) {
+      return res.status(400).json({ codigo: 1, mensaje: 'wallpaper_ids debe ser una lista de IDs.' });
+    }
+
+    const cleanAccountIds = [...new Set(account_ids.map(v => parseInt(String(v), 10)).filter(n => Number.isInteger(n) && n > 0))];
+    const cleanWallIds = [...new Set(wallpaper_ids.map(v => parseInt(String(v), 10)).filter(n => Number.isInteger(n) && n > 0))];
+
+    if (cleanAccountIds.length === 0) {
+      return res.status(400).json({ codigo: 1, mensaje: 'No se encontraron IDs de cuentas válidos.' });
+    }
+
+    const db = getDb();
+
+    // Validate target accounts all share the same service when linking to the same wallpaper(s)
+    const accPlaceholders = cleanAccountIds.map(() => '?').join(',');
+    const targetAccounts = db.prepare(`
+      SELECT id, categoria_cuenta_id, categoria_nombre
+      FROM cuentas_regalo
+      WHERE id IN (${accPlaceholders}) AND activo = 1
+    `).all(...cleanAccountIds) as Array<{ id: number; categoria_cuenta_id: number; categoria_nombre: string }>;
+
+    const distinctServiceIds = new Set(targetAccounts.map(a => Number(a.categoria_cuenta_id)).filter(Boolean));
+    if (cleanWallIds.length > 0 && distinctServiceIds.size > 1) {
+      return res.status(400).json({
+        codigo: 1,
+        mensaje: 'No puedes asociar cuentas de distintos servicios al mismo wallpaper. Un wallpaper solo puede tener un único servicio.'
+      });
+    }
+    const batchServiceId = targetAccounts[0]?.categoria_cuenta_id;
+
+    // Validate all target wallpapers are premium and do not belong to a different service
+    for (const wid of cleanWallIds) {
+      const w = db.prepare('SELECT cod_wallpaper, nombre, es_premium FROM wallpapers WHERE cod_wallpaper = ? AND activo = 1').get(wid) as any;
+      if (!w) {
+        return res.status(404).json({ codigo: 1, mensaje: `El wallpaper #${wid} no existe o está inactivo.` });
+      }
+      if (!w.es_premium) {
+        return res.status(400).json({ codigo: 1, mensaje: `El wallpaper "${w.nombre}" es gratuito. Solo los Premium admiten cuentas.` });
+      }
+      if (batchServiceId) {
+        const existingSvc = getWallpaperExistingService(db, wid);
+        if (existingSvc && Number(existingSvc.categoria_cuenta_id) !== Number(batchServiceId)) {
+          return res.status(400).json({
+            codigo: 1,
+            mensaje: `El wallpaper "${w.nombre}" ya tiene cuentas del servicio ${existingSvc.servicio}. Un wallpaper solo puede tener un único servicio asociado.`
+          });
+        }
+      }
+    }
+
+    const replaceMode = mode === 'replace';
+    const delCw = db.prepare('DELETE FROM cuentas_wallpapers WHERE cuenta_id = ?');
+    const insCw = db.prepare('INSERT OR IGNORE INTO cuentas_wallpapers (cuenta_id, wallpaper_id) VALUES (?, ?)');
+    const updAccWall = db.prepare('UPDATE cuentas_regalo SET wallpaper_id = ? WHERE id = ?');
+    const markWallGift = db.prepare('UPDATE wallpapers SET tiene_regalo = 1 WHERE cod_wallpaper = ?');
+
+    db.transaction(() => {
+      for (const accId of cleanAccountIds) {
+        if (replaceMode) {
+          delCw.run(accId);
+          updAccWall.run(cleanWallIds[0] || null, accId);
+        } else if (cleanWallIds.length > 0) {
+          db.prepare('UPDATE cuentas_regalo SET wallpaper_id = COALESCE(wallpaper_id, ?) WHERE id = ?').run(cleanWallIds[0], accId);
+        }
+        for (const wid of cleanWallIds) {
+          insCw.run(accId, wid);
+          markWallGift.run(wid);
+        }
+      }
+    })();
+
+    return res.json({
+      codigo: 0,
+      mensaje: cleanWallIds.length === 0
+        ? `Se configuraron ${cleanAccountIds.length} cuenta(s) como Generales (disponibles para todos los wallpapers Premium).`
+        : `Se asociaron ${cleanAccountIds.length} cuenta(s) con ${cleanWallIds.length} wallpaper(s) Premium.`
+    });
+  } catch (err: any) {
+    console.error('[AdminAccounts] Error en POST /bulk-assign-wallpapers:', err);
+    return res.status(500).json({ codigo: 1, mensaje: 'Error al asociar wallpapers en lote: ' + err.message });
   }
 });
 
@@ -772,7 +1255,7 @@ router.post('/', requireAdminAuth, async (req: AuthenticatedRequest, res: Respon
       }
     }
 
-    // Validate wallpapers are premium
+    // Validate wallpapers are premium and single-service consistent
     let firstWallpaperNombre = '';
     let wallpaperNombresList: string[] = [];
     for (const wid of targetWallpaperIds) {
@@ -782,6 +1265,13 @@ router.post('/', requireAdminAuth, async (req: AuthenticatedRequest, res: Respon
           return res.status(400).json({
             codigo: 1,
             mensaje: `El wallpaper "${w.nombre}" es gratuito. Solo los wallpapers Premium admiten regalos.`
+          });
+        }
+        const existingSvc = getWallpaperExistingService(db, wid);
+        if (existingSvc && Number(existingSvc.categoria_cuenta_id) !== Number(cat.id)) {
+          return res.status(400).json({
+            codigo: 1,
+            mensaje: `El wallpaper "${w.nombre}" ya tiene cuentas del servicio ${existingSvc.servicio}. Un wallpaper solo puede tener un único servicio asociado.`
           });
         }
         wallpaperNombresList.push(w.nombre);
@@ -1004,6 +1494,7 @@ router.put('/:id', requireAdminAuth, (req: AuthenticatedRequest, res: Response) 
       }
     }
 
+    const effectiveCatId = categoria_cuenta_id ? Number(categoria_cuenta_id) : Number(existing.categoria_cuenta_id);
     if (targetWallpaperIds) {
       for (const wid of targetWallpaperIds) {
         const w = db.prepare('SELECT cod_wallpaper, nombre, es_premium FROM wallpapers WHERE cod_wallpaper = ?').get(wid) as any;
@@ -1014,6 +1505,13 @@ router.put('/:id', requireAdminAuth, (req: AuthenticatedRequest, res: Response) 
           return res.status(400).json({
             codigo: 1,
             mensaje: `El wallpaper "${w.nombre}" es gratuito. Solo los wallpapers Premium admiten regalos.`
+          });
+        }
+        const existingSvc = getWallpaperExistingService(db, wid, Number(id));
+        if (existingSvc && Number(existingSvc.categoria_cuenta_id) !== effectiveCatId) {
+          return res.status(400).json({
+            codigo: 1,
+            mensaje: `El wallpaper "${w.nombre}" ya tiene cuentas del servicio ${existingSvc.servicio}. Un wallpaper solo puede tener un único servicio asociado.`
           });
         }
       }
